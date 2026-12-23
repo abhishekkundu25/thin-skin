@@ -59,15 +59,13 @@ export class Digits {
     return this.goal;
   }
 
-  /** Whether it still rolls. */
-  frame(dt: number): boolean {
+  frame(dt: number): void {
     const left = this.goal - this.shown;
-    if (left === 0) return false;
+    if (left === 0) return;
     // Fast at first and slower at the end, so that one can read where it stops.
     const step = Math.max(this.pace * dt, Math.abs(left) * (1 - Math.exp(-9 * dt)));
     this.shown = Math.abs(left) <= step || Math.abs(left) < 0.02 ? this.goal : this.shown + Math.sign(left) * step;
     this.paint(this.shown);
-    return true;
   }
 
   private paint(value: number): void {

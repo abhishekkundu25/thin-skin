@@ -67,15 +67,30 @@ describe("a cut", () => {
     expect(nothing).toBe(TUNING.floor);
   });
 
-  it("counts only inside of the line, which every cut brings nearer", () => {
+  it("counts only inside of the line, which every one that counts brings nearer", () => {
     const one = table(), line = need(one);
     expect(one.cut(0.9 * line)).toMatchObject({ can: true, times: 2, need: line * TUNING.closer });
+    expect(one.cut(0.5 * line).times).toBe(3);
     const { gain, times, pot } = one.cut(0.95 * line);
     expect(gain).toBe(0);
+    // They have to be in a row.
     expect(times).toBe(1);
-    expect(pot).toBe(one.all("pot")[0]!.pot);
-    // Too thick a cut brings it nearer faster.
-    expect(need(one)).toBeCloseTo(line * TUNING.closer ** (1 + TUNING.rough));
+    expect(pot).toBe(one.all("pot")[1]!.pot);
+    expect(need(one)).toBeCloseTo(line * TUNING.closer ** 2);
+  });
+
+  it("that is too thick never takes a jelly out of reach, however many of them there were", () => {
+    const one = table(), line = need(one);
+    for (let i = 0; i < 40; i++) expect(one.cut(1.01 * line)).toMatchObject({ need: line, can: false, gain: 0, times: 1 });
+    expect(one.cut(0.99 * line)).toMatchObject({ can: true });
+    // But the lines of all that follow are nearer.
+    one.keep();
+    one.step(0.5);
+    const honest = table();
+    honest.cut(1);
+    honest.keep();
+    honest.step(0.5);
+    expect(one.last("goal")!.need).toBeLessThan(0.5 * honest.last("goal")!.need);
   });
 
   it("says a name when it is hardly there any more", () => {

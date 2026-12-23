@@ -80,8 +80,7 @@ function halt(on: boolean): void {
   if (on) sound.pause();
   else sound.resume();
   stand.halt(on);
-  if (on) page.halt(true);
-  else page.halt(false);
+  page.halt(on);
 }
 
 /** Along the right side of the first jelly, well away from its honey: how one begins, in metres for a size of 1. */
@@ -105,6 +104,7 @@ function advance(real: number, gap = real): void {
     bench.do(command);
     if (command.kind !== "hang") continue;
     const { order } = command, { from, to } = SWIPE, sized = ({ x, y }: Spot): Spot => ({ x: x * order.size, y: y * order.size });
+    stand.sharpen(true);
     picture.grip = grip;
     page.hang(order, grip);
     swipe = { from: sized(from), to: sized(to) };
@@ -112,16 +112,22 @@ function advance(real: number, gap = real): void {
   }
   const events: readonly GameEvent[] = [...happened, ...told];
   for (const event of events) {
-    if (event.kind === "run" && event.phase === "start") {
+    if (event.kind === "run" && event.phase === "ready") {
+      flow.scene = "ready";
+      // What a newcomer has burst comes again.
+      if (page.showing === "burst") page.show("ready");
+    } else if (event.kind === "run" && event.phase === "start") {
       flow.start();
       page.show("play");
+    } else if (event.kind === "run" && event.phase === "over") {
+      flow.over();
+      page.show("burst");
     } else if (event.kind === "burst" && rules.learns) {
       page.show("burst");
       page.forgive();
-    } else if (event.kind === "run" && event.phase === "ready" && page.showing === "burst") page.show("ready");
-    else if (event.kind === "run" && event.phase === "over") {
-      flow.over();
-      page.show("burst");
+    } else if (event.kind === "kept") {
+      // A peeled one still hangs there, and nobody may burst it any more.
+      stand.sharpen(false);
     }
   }
   picture.hear(events, real);

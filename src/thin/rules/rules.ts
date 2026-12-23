@@ -88,9 +88,9 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       hanging.pot += gain;
       hanging.times++;
       hanging.skin = Math.min(hanging.skin ?? Infinity, skin);
-    } else hanging.times = Math.max(1, hanging.times - 1);
+      hanging.need *= tuning.closer;
+    } else hanging.times = 1;
     hanging.at = at;
-    hanging.need *= tuning.closer ** (counts ? 1 : tuning.rough);
     heat += counts ? tuning.heat.cut : tuning.heat.rough;
     tally = { ...tally, cuts: tally.cuts + 1 };
     const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null;

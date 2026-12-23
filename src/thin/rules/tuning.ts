@@ -12,12 +12,15 @@ export const TUNING = {
   worth: 50, least: 0.08,
   /** But a cut that counts never pays less than this, times what multiplies it. */
   floor: 10,
-  /** Every cut brings the line nearer to the honey: to this part of what it was. One that was too thick does so `rough` times. */
-  closer: 0.75, rough: 2,
+  /**
+   * Every cut that counts brings the line nearer to the honey: to this part of what it was. One that was too thick leaves it
+   * where it is, so that a jelly can always be won, but begins the row again: it is ×1 then.
+   */
+  closer: 0.75,
   /** The line of a new jelly in millimetres: of the first, and where it has come to at full heat. After that it hardly moves. */
   line: { first: 4.4, hot: 1, last: 0.7 },
-  /** The heat of a run rises with every cut, more with one that was too thick, and with every jelly that is kept. It is full at `full`. */
-  heat: { cut: 1, rough: 6, keep: 2, full: 150 },
+  /** The heat of a run rises with every cut, much more with one that was too thick, and with every jelly that is kept. It is full at `full`. */
+  heat: { cut: 1, rough: 10, keep: 2, full: 150 },
   /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is a gift: it hangs still, and its first cut counts double. */
   set: [1, 0.96, 0.92, 0.88, 1.25] as readonly number[],
   /**

@@ -102,7 +102,7 @@ export class Hud {
           break;
         case "record":
           if (event.what === "score") this.isBest = true;
-          if (event.what !== "pot") this.gold(event.what === "skin" ? `thinnest ever, ${inMillimetres(event.value)} mm` : "new best");
+          if (event.what !== "pot") this.gold(event.what === "skin" ? `your thinnest, ${inMillimetres(event.value)} mm` : "new best");
           break;
       }
     }
@@ -111,7 +111,8 @@ export class Hud {
   /** Somebody who learns the game has burst one. That is said, and costs nothing. */
   forgive(): void {
     this.tag.leave();
-    this.shout("Not the honey");
+    // The name has to be gone first.
+    this.shout("Not the honey", 320);
   }
 
   frame(dt: number): void {
@@ -150,7 +151,7 @@ export class Hud {
       this.say({ text: inMillimetres(skin), skin: skinOf(skin, this.grip), tone: gain ? "honey" : "dull", below: gain ? (word ?? "") : "too thick" }, at, { x: side * dy, y: side * dx });
     }
     this.shave = null;
-    this.pot.multiply(times);
+    this.pot.multiply(times, gain === 0);
     if (need !== undefined) this.pot.nearer(need);
     if (!gain) return;
     this.fly(gain, pot);
@@ -189,9 +190,9 @@ export class Hud {
   }
 
   /** A few large words, for what hardly ever happens. */
-  private shout(text: string): void {
+  private shout(text: string, delay = 0): void {
     this.word.replaceChildren(tubeLine(text, 1.4, 8));
-    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }], { duration: 1900 });
+    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }], { duration: 1900, delay });
   }
 
   /** What was in the pot falls out of it. */

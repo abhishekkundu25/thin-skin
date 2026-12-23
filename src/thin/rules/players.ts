@@ -60,7 +60,13 @@ export const NERVES = {
   late: { ...DARING, cuts: 7 },
   never: { ...DARING, cuts: Infinity },
   /** Always the smallest cut that counts, as long as the line is not too near. */
-  smallest: { ...DARING, inside: 0.93, safe: Infinity, cuts: Infinity, tight: 2.5 },
+  smallest: { ...DARING, inside: 0.93, safe: Infinity, cuts: Infinity, tight: 2 },
+  /** Cuts outside of the line from fear, gets inside of it by mistake, and is glad to keep that. */
+  fearful: { ...DARING, inside: 1.3, safe: Infinity, cuts: 1 },
+  /** The same on purpose: comes nearer in small steps from outside, and then dares. */
+  creeping: { ...DARING, creeps: 1 },
+  /** Has time, and tries just at the line until one counts. */
+  patient: { ...DARING, inside: 1, safe: Infinity, cuts: 1 },
 } as const satisfies Record<string, Nerve>;
 
 export interface Player {

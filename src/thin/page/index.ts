@@ -142,7 +142,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
         if (!isCalm()) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
       }
       // The letters drip away, as thick as honey does.
-      if (was === "title" && now !== "title" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" }));
+      if (was === "title" && now !== "title" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], now === "play" ? { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" } : { duration: 200, easing: "ease-in", fill: "both" }));
     },
     hang: (order, grip) => hud.hang(order, grip),
     tell(tally, before) {

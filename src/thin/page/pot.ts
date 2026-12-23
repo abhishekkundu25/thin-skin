@@ -60,13 +60,15 @@ export class Pot {
     if (!this.can) this.button.setAttribute("aria-label", `Keep, after a cut: ${text}`);
   }
 
-  multiply(times: number): void {
+  /** What the next cut is worth. It falls off when the row is broken. */
+  multiply(times: number, isLost = false): void {
     if (times === this.many) return;
-    const more = times > this.many;
     this.many = times;
     this.times.classList.toggle("shown", times > 1);
     if (times > 1) this.times.replaceChildren(tubeLine(`×${times}`, 1.2, 10));
-    if (times > 1 && !isCalm()) play(this.times, more ? spring((p) => ({ transform: `scale(${1.5 - 0.5 * p})` }), 1.6) : [{ transform: "translateY(0)" }, { transform: "translateY(6px)" }, { transform: "translateY(0)" }], { duration: more ? 520 : 260 });
+    if (isCalm()) return;
+    if (times > 1) play(this.times, spring((p) => ({ transform: `scale(${1.5 - 0.5 * p})` }), 1.6), { duration: 520 });
+    else if (isLost) play(this.times, [{ transform: "none", visibility: "visible" }, { transform: "translateY(-10px) rotate(-6deg)", offset: 0.2, easing: "ease-in" }, { transform: "translateY(90px) rotate(38deg)", opacity: 0, visibility: "visible" }], { duration: 620 });
   }
 
   /** Asks to be pressed. */

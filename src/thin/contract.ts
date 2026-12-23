@@ -109,7 +109,8 @@ export type GameEvent =
   | { readonly kind: "goal"; readonly id: JellyId; readonly number: number; readonly need: number; /** What multiplies its first cut, if that is more than 1. */ readonly times?: number }
   /**
    * The pot of this jelly after a cut. `times` multiplies the next one, and `can` says whether it can be kept now. Every cut
-   * brings the line of the goal nearer to the honey: `need` is where it is from now on. A cut outside of it has no gain.
+   * that counts brings the line of the goal nearer to the honey: `need` is where it is from now on. A cut outside of it has no
+   * gain, and `times` begins at 1 again.
    */
   | { readonly kind: "pot"; readonly pot: number; readonly gain: number; readonly times: number; readonly can: boolean; readonly skin: number; readonly at: Spot; readonly word: string | null; readonly need?: number }
   | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot }
