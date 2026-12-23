@@ -170,6 +170,8 @@ vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float f
     // The jelly in front of it takes some of its light, but less than it would, so that honey is honey in any flavour.
     light = mix(light, body * exp(-(0.4 * dye + cloud) * honey.enter) + haze * (1.0 - exp(-cloud * honey.enter)), cover);
   }
+  // What is near the honey on the far side lies in its light, but not next to its edge, which has to stand out.
+  light += amber * uLamp * 0.26 * exp(-skins.y / 5.0) * smoothstep(0.02, 0.45, honey.beside) * (1.0 - hollow);
   // The edge by which the hand aims shows on whatever is behind it: a bright hair just inside of it and a dark one outside.
   float hair = line / uHair, sure = 1.0 - 0.75 * hollow;
   light *= 1.0 - 0.58 * sure * exp(-pow(hair - 0.75, 2.0) * 2.6);

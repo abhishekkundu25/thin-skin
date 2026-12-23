@@ -18,10 +18,13 @@ void openCore(int core) {
 }
 
 // Where the places in a box of the world around the honey of the jelly that hangs there are at rest. It is bent inside as well
-// when it wobbles, which its two faces do not tell. See thin/bench/interior.ts.
+// when it wobbles, which its two faces do not tell. See thin/bench/interior.ts. A GPU goes from one point of a texture to the
+// next in 256 steps, which would show in the edge of the honey. So it only holds by how much they differ from a straight map.
 uniform highp sampler3D uInterior;
 uniform vec3 uInteriorFrom;
 uniform vec3 uInteriorSize;
+uniform mat3 uInteriorTurn;
+uniform vec3 uInteriorRest; // the place at rest of the middle of the box
 uniform int uInteriorCore; // which jelly that is, or -1
 
 // The line of sight at hand. In any other jelly its places at rest go straight from the near face to the far one.
@@ -32,7 +35,8 @@ bool isMapped;
 vec3 restAt(float t) {
   if (!isMapped) return restFrom + restWay * t;
   vec3 world = sightFrom + sightWay * t, near = clamp(world, uInteriorFrom, uInteriorFrom + uInteriorSize);
-  return textureLod(uInterior, ((near - uInteriorFrom) / uInteriorSize * float(INTERIOR - 1) + 0.5) / float(INTERIOR), 0.0).xyz + toRest * (world - near);
+  vec3 bent = textureLod(uInterior, ((near - uInteriorFrom) / uInteriorSize * float(INTERIOR - 1) + 0.5) / float(INTERIOR), 0.0).xyz;
+  return uInteriorRest + uInteriorTurn * (world - uInteriorFrom - 0.5 * uInteriorSize) + bent;
 }
 
 // Prepares it for the line from a near face, given with its place at rest, to a far one.

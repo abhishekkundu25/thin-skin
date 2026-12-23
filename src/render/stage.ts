@@ -219,7 +219,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     uGlowAt: { value: mood.glows.map(({ at }) => at) }, uGlow: { value: mood.glows.map(({ color }) => color) },
     uAura: { value: bloom[3]!.texture }, uFine: { value: true }, uAlone: { value: false }, uHair: { value: 1 },
     uFaces: { value: Array.from({ length: FACES }, () => new THREE.Vector4()) }, uFaceCount: { value: 0 }, uFaceCore: { value: -1 },
-    uInterior: { value: interior }, uInteriorFrom: { value: new THREE.Vector3() }, uInteriorSize: { value: new THREE.Vector3(1, 1, 1) }, uInteriorCore: { value: -1 },
+    uInterior: { value: interior }, uInteriorFrom: { value: new THREE.Vector3() }, uInteriorSize: { value: new THREE.Vector3(1, 1, 1) }, uInteriorTurn: { value: new THREE.Matrix3() }, uInteriorRest: { value: new THREE.Vector3() }, uInteriorCore: { value: -1 },
     uFresh: { value: new THREE.Vector4() }, uFreshMiddle: { value: new THREE.Vector4(0, 0, 0, 1) }, uFreshWay: { value: new THREE.Vector3(1, 0, 0) }, uRun: { value: new THREE.Vector4() },
     uShine: { value: 1 }, uGrip: { value: 1 }, uDare: { value: 0 }, uBeat: { value: 0 }, uMolten: { value: 0 }, uFlood: { value: mood.flood.color }, uFloodAt: { value: mood.flood.at },
     uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
@@ -379,6 +379,20 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     }
     develop.draw(renderer, null);
     if (overlay.prepare()) renderer.render(overlay.scene, camera);
+  }
+
+  /** Finds the straight map that is nearest to an interior, from the corners of its box. */
+  function straighten({ size, count, rest }: Interior): void {
+    const { uInteriorTurn: { value: { elements: m } }, uInteriorRest: { value: middle } } = shared, last = count - 1, sum = [0, 0, 0];
+    m.fill(0);
+    for (let corner = 0; corner < 8; corner++) {
+      const n = 4 * last * ((corner & 1) + count * (((corner >> 1) & 1) + count * (corner >> 2)));
+      for (let k = 0; k < 3; k++) {
+        sum[k]! += rest[n + k]! / 8;
+        for (let axis = 0; axis < 3; axis++) m[3 * axis + k]! += ((corner >> axis) & 1 ? rest[n + k]! : -rest[n + k]!) / (4 * size[axis]!);
+      }
+    }
+    middle.fromArray(sum);
   }
 
   const goalAt = new Float32Array(2 * WAYS), way = new THREE.Vector3();
@@ -559,10 +573,15 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     setInterior(id, given) {
       const { from, size, count, rest } = given;
       if (count !== INTERIOR) return;
+      straighten(given);
       inside = { id, interior: given, isOld: false };
       shared.uInteriorFrom.value.set(...from);
       shared.uInteriorSize.value.set(...size);
-      for (let i = 0; i < rest.length; i++) interiorData[i] = THREE.DataUtils.toHalfFloat(rest[i]!);
+      const { elements: m } = shared.uInteriorTurn.value, { x, y, z } = shared.uInteriorRest.value, middle = [x, y, z];
+      for (let n = 0; n < count ** 3; n++) {
+        const u = ((n % count) / (count - 1) - 0.5) * size[0], v = ((Math.floor(n / count) % count) / (count - 1) - 0.5) * size[1], w = (Math.floor(n / count ** 2) / (count - 1) - 0.5) * size[2];
+        for (let k = 0; k < 3; k++) interiorData[4 * n + k] = THREE.DataUtils.toHalfFloat(rest[4 * n + k]! - middle[k]! - m[k]! * u - m[3 + k]! * v - m[6 + k]! * w);
+      }
       interior.needsUpdate = true;
     },
     setLiquids(all) {
