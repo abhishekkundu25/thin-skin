@@ -331,12 +331,14 @@ body {
   font-weight: 600;
   white-space: nowrap;
 }
-.pot.quiet .told {
-  opacity: 0;
-}
+.pot.quiet .told,
 .pot.can .told,
 .pot:not(.can) .inside {
   opacity: 0;
+}
+/* At once, or what is written new for later would be seen for a moment. */
+.pot.quiet .told {
+  transition: none;
 }
 /* The number has the room of its digits, so that it and the word stand in the middle together. */
 .pot .inside {

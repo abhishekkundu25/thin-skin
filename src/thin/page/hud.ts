@@ -213,8 +213,7 @@ export class Hud {
     if (!gain) {
       // What the cut before has brought may still be on its way.
       if (this.coming) this.fill(this.coming);
-      this.coming = null;
-      play(this.gain, [{ opacity: 0 }], { duration: 1 });
+      this.stay();
       this.pot.close(ring);
       // The number says already what to do.
       return this.pot.order(help.order(this.isFirst), true);
@@ -241,13 +240,19 @@ export class Hud {
     this.coming = { pot, ring, wait: all / 1000 };
   }
 
+  /** What is on its way to the pot does not get there. */
+  private stay(): void {
+    this.coming = null;
+    play(this.gain, [{ opacity: 0 }], { duration: 1 });
+  }
+
   private fill({ pot, ring }: { readonly pot: number; readonly ring: number }): void {
     this.pot.fill(pot);
     this.pot.close(ring);
   }
 
   private keep({ gain, score, peeled, thinnest, news, shapeRecord }: Extract<GameEvent, { kind: "kept" }>): void {
-    this.coming = null;
+    this.stay();
     this.keptThin = Math.min(this.keptThin, thinnest);
     this.hasKept = true;
     this.plain();
@@ -272,7 +277,7 @@ export class Hud {
 
   /** What was in the pot falls out of it. */
   private spill(pot: number): void {
-    this.coming = null;
+    this.stay();
     this.pot.empty();
     this.pot.close(0);
     if (!pot || isCalm()) return;
