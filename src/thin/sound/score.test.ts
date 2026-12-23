@@ -150,3 +150,19 @@ it("celebrates only a beaten best when the score comes up, and lets the player s
     expect(out.cancel).toHaveBeenCalledWith("chord", 1.3);
   }
 });
+
+it("counts a learner's spilled pot backwards after the silence, leaving a normal burst alone", () => {
+  const lost = { kind: "lost", deep: 0.4, pot: 1369, score: 0, at: burst.at } as const;
+  const { frame, voices } = rig();
+  frame(0, burst, lost);
+  const spill = voices.filter(v => v[6] === "count");
+  expect(spill.map(v => v[0])).toEqual(["pearl", "pearl", "pearl", "pearl", "drip"]);
+  expect(spill.map(v => v[3])).toEqual([1, -1, -3, -5].map(pitch).concat(0.76));
+  expect(spill[0][1]).toBeGreaterThan(0.5);
+  voices.length = 0;
+  frame(2, start);
+  frame(3, burst, { ...lost, pot: 0 });
+  frame(5, start);
+  frame(6, burst, lost, { ...start, phase: "over" });
+  expect(voices.some(v => v[6] === "count")).toBe(false);
+});

@@ -5,6 +5,7 @@ import { note, pitch, Song, thinness } from "./song";
 type EventOf<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 const breath = 0.446;
 const rimNotes = [-5, -3, 0, 2, 7, 9, 11, 12];
+const digits = (n: number) => Math.min(4, Math.max(1, Math.ceil(Math.log10(n + 1))));
 const pan = ({ x }: Spot) => 0.76 * Math.tanh(x / 1.5);
 const pace = (speed: number) => Math.sqrt(unit(speed / 35));
 const liquid = (id: LiquidId | null) => id === "cherry" ? 1.15 : id === "raspberry" ? 1.29 : 1;
@@ -92,6 +93,10 @@ export class Score {
         case "burst":
           this.break(now, e.deep, liquid(e.liquid), pan(e.at));
           break;
+        case "lost":
+          // The first spill costs the pot but lets the player try again in the same run.
+          if (e.pot && !events.some(a => a.kind === "run" && a.phase === "over")) this.spill(e, now);
+          break;
         case "gush":
         case "splash":
           if (now - this.lastDrop < 0.088 || now - this.burst < 0.55 || this.over) break;
@@ -141,11 +146,23 @@ export class Score {
 
   private count(e: EventOf<"pot">, now: number) {
     this.out.cancel("count", now);
-    const count = Math.min(4, Math.max(1, Math.ceil(Math.log10(e.gain + 1))));
+    const count = digits(e.gain);
     for (let i = 0; i < count; i++) {
       const speed = pitch(-5 + i * 2);
       this.out.play("pearl", now + 0.062 + i * 0.048, 0.078 - i * 0.008, speed, pan(e.at), 1, "count");
     }
+  }
+
+  private spill(e: EventOf<"lost">, now: number) {
+    const count = digits(e.pot);
+    const side = pan(e.at);
+    // The counter runs backwards. The ticks fall faster and finally hit the floor.
+    const at = Math.max(now, this.burst + 0.56);
+    for (let i = 0; i < count; i++) {
+      this.out.play("pearl", at + i * (0.148 - 0.015 * i), 0.145 - i * 0.018,
+        pitch(-5 + (count - i - 1) * 2), side * (1 - i / count), 2, "count");
+    }
+    this.out.play("drip", at + count * (0.148 - 0.015 * count), 0.142, 0.76, 0, 3, "count");
   }
 
   private keep(e: EventOf<"kept">, now: number) {
