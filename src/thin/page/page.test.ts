@@ -1,0 +1,133 @@
+import { expect, test } from "vitest";
+import type { GameEvent } from "../contract.ts";
+import { boxOf, sizeOf } from "../rules/levels.ts";
+import { lengthOf, standOf as stripOf } from "./digits.ts";
+import { Flow, TIMES } from "./flow.ts";
+import { setLine } from "./letters.ts";
+import { Pulse } from "./phone.ts";
+import { pixelsOf, shapeOf, standOf, zoomOf } from "./places.ts";
+import { readSettings, safely, writeSettings } from "./settings.ts";
+import { fate, inMillimetres, verdict } from "./words.ts";
+
+const FRAME = 1 / 60;
+
+function runs() {
+  const said: string[] = [], flow = new Flow({ words: () => void said.push("words"), next: () => void said.push("next") });
+  return { flow, said, wait: (seconds: number) => { for (let t = 0; t < seconds; t += FRAME) flow.step(FRAME); } };
+}
+
+test("after a burst the words come, and then the next jelly by itself", () => {
+  const { flow, said, wait } = runs();
+  wait(5);
+  flow.start();
+  wait(60);
+  expect(said).toEqual([]);
+  flow.over();
+  wait(TIMES.words + 0.05);
+  expect(said).toEqual(["words"]);
+  wait(TIMES.next - TIMES.words);
+  expect(said).toEqual(["words", "next"]);
+  expect(flow.scene).toBe("ready");
+});
+
+test("one touch brings the next jelly at once, but not the one that has just cut", () => {
+  const { flow, said, wait } = runs();
+  flow.start();
+  flow.over();
+  expect(flow.touch()).toBe(false);
+  wait(TIMES.deaf + 0.02);
+  expect(flow.touch()).toBe(true);
+  // The words are never left out.
+  expect(said).toEqual(["words", "next"]);
+  expect(flow.touch()).toBe(false);
+  // From the burst until the jelly hangs there it is less than a second.
+  expect(TIMES.deaf + 0.36).toBeLessThan(1);
+});
+
+test("a number is told in tenths, below one in hundredths, and what is there is never nothing", () => {
+  expect([12.34, 3, 1.04, 0.996, 0.994, 0.5, 0.021, 0.004].map(inMillimetres)).toEqual(["12.3", "3.0", "1.0", "1.0", "0.99", "0.50", "0.02", "0.01"]);
+});
+
+test("the end says how far from the best it was, how deep, and what was spilled", () => {
+  expect(verdict({ score: 900 }, { score: 0 })).toEqual({ text: "", isBest: false });
+  expect(verdict({ score: 900 }, { score: 800 })).toEqual({ text: "New best", isBest: true });
+  expect(verdict({ score: 900 }, { score: 900 }).text).toBe("Exactly your best");
+  expect(verdict({ score: 900 }, { score: 1200 }).text).toBe("300 short of your best");
+  expect(verdict({ score: 100 }, { score: 12000 }).text).toBe("Best 12\u2009000");
+  expect(fate({ deep: 0.42, lost: 1640 })).toEqual(["0.42 mm too deep", "1\u2009640 spilled"]);
+  expect(fate({ deep: 0.42, lost: 0 })).toEqual(["0.42 mm too deep"]);
+});
+
+test("the number stands in the picture and beside the jelly, wherever the cut was", () => {
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 800], [768, 1024], [2200, 1100], [360, 640]] as const) {
+    const y = 18 * Math.max(Math.tan((14 * Math.PI) / 180), (0.225 * height) / width), half = { x: (y * width) / height, y }, zoom = zoomOf(width, height), metre = height / (2 * half.y);
+    const area = { left: 10, right: width - 10, top: 70 * zoom, bottom: height - 104 * zoom };
+    for (const mould of ["dome", "cube", "bear", "bunny", "wheel"] as const) {
+      const size = sizeOf(mould, half), [wide, high] = boxOf(mould), jelly = { ...pixelsOf({ x: 0, y: 0 }, half, { width, height }), wide: (wide * size * metre) / 2, high: (high * size * metre) / 2 };
+      for (let a = 0; a < 6.3; a += 0.4) {
+        const box = { width: 120 * zoom, height: 100 * zoom }, at = standOf({ x: Math.cos(a), y: Math.sin(a) }, box, area, jelly);
+        expect(at.x - box.width / 2).toBeGreaterThanOrEqual(area.left - 1e-6);
+        expect(at.x + box.width / 2).toBeLessThanOrEqual(area.right + 1e-6);
+        expect(at.y - box.height / 2).toBeGreaterThanOrEqual(area.top - 1e-6);
+        expect(at.y + box.height / 2).toBeLessThanOrEqual(area.bottom + 1e-6);
+        const dx = Math.max(0, Math.abs(at.x - jelly.x) - box.width / 2) / jelly.wide, dy = Math.max(0, Math.abs(at.y - jelly.y) - box.height / 2) / jelly.high;
+        expect(Math.hypot(dx, dy), `${mould} on ${width}x${height}, ${a.toFixed(1)}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  }
+});
+
+test("a jelly fills the picture as much as it should and stays inside of it", () => {
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 800], [768, 1024]] as const) {
+    const y = 18 * Math.max(Math.tan((14 * Math.PI) / 180), (0.225 * height) / width), half = { x: (y * width) / height, y };
+    for (const mould of ["dome", "cube", "pudding", "heart", "bear", "duck", "star", "egg", "bunny", "octopus", "wheel", "ring", "wedge"] as const) {
+      const size = sizeOf(mould, half), [wide, high] = boxOf(mould);
+      expect(wide * size, mould).toBeLessThanOrEqual(1.34 * half.x + 1e-6);
+      expect(high * size, mould).toBeLessThanOrEqual(0.93 * half.y);
+      expect(size, mould).toBeGreaterThan(1.8);
+    }
+  }
+  expect([shapeOf(390, 844), shapeOf(844, 390), shapeOf(1280, 800)]).toEqual(["tall", "low", "wide"]);
+});
+
+test("digits roll over like those of a counter", () => {
+  expect([0, 1, 2].map((place) => stripOf(129, place))).toEqual([9, 2, 1]);
+  expect(stripOf(129.5, 1)).toBeCloseTo(2.5);
+  expect(stripOf(199.25, 2)).toBeCloseTo(1.25);
+  expect([0, 9, 10, 4564, 9999999].map(lengthOf)).toEqual([1, 1, 2, 4, 6]);
+});
+
+test("our letters know every word and number that is written with them", () => {
+  for (const text of ["thin", "skin", "0123456789", "+84", "×12", "0.05"]) expect(setLine(text).letters, text).toHaveLength(text.length);
+});
+
+test("settings survive whatever is in the storage", () => {
+  const keepOf = (text: string | null) => ({ read: () => text, write: () => {} }), usual = readSettings(keepOf(null), false);
+  for (const text of ["", "null", "7", "[]", "{", '"x"', '{"music":"loud","effects":-1,"muted":1,"calm":null}', '{"music":1e999}']) expect(readSettings(keepOf(text), false)).toEqual(usual);
+  expect(readSettings(keepOf(null), true).calm).toBe(true);
+  const forbidden = safely(() => {
+    throw new Error("no storage");
+  });
+  expect(readSettings(forbidden, false)).toEqual(usual);
+  writeSettings(forbidden, usual);
+  const map = new Map<string, string>(), keep = safely(() => ({ getItem: (key) => map.get(key) ?? null, setItem: (key, text) => void map.set(key, text) }));
+  writeSettings(keep, { ...usual, music: 0.25, buzz: false });
+  expect(readSettings(keep, false)).toEqual({ ...usual, music: 0.25, buzz: false });
+});
+
+test("a phone beats like a heart, faster the more there is to lose, and shakes most for a burst", () => {
+  const beats = (level: number) => {
+    const pulse = new Pulse();
+    let count = 0;
+    pulse.hear([{ kind: "dare", level }], FRAME);
+    for (let t = 0; t < 10; t += FRAME) if (pulse.hear([], FRAME)) count++;
+    return count;
+  };
+  expect(beats(0.2)).toBe(0);
+  expect(beats(0.95)).toBeGreaterThan(1.4 * beats(0.45));
+  const at = { x: 0, y: 0 }, burst: GameEvent = { kind: "burst", time: 0, id: 1, at, from: at, to: at, speed: 9, deep: 1, thinnest: 1, liquid: "honey", flavour: "glass" };
+  const sum = (buzz: number | number[] | null) => [buzz ?? 0].flat().reduce((a, b) => a + b, 0);
+  const shave = (skin: number): GameEvent => ({ kind: "shave", time: 0, id: 1, stroke: 1, at, from: at, to: at, speed: 9, slice: 0.1, left: 0.9, skin, before: 9, thinnest: skin, bare: 0, liquid: "honey", flavour: "glass", wobble: 0 });
+  expect(sum(new Pulse().hear([burst], FRAME))).toBeGreaterThan(2 * sum(new Pulse().hear([shave(0.2)], FRAME)));
+  expect(sum(new Pulse().hear([shave(0.2)], FRAME))).toBeGreaterThan(sum(new Pulse().hear([shave(3)], FRAME)));
+});

@@ -1,0 +1,235 @@
+/** Joins bench, rules, picture, page and sound. */
+import { keepFresh } from "../app/version";
+import type { MouldId } from "../core/types";
+import { FILLED, openBench } from "./bench";
+import type { GameEvent, Spot } from "./contract";
+import { createPage } from "./page";
+import { Flow } from "./page/flow";
+import { next, openUp } from "./page/loading";
+import { keepStill, Pulse } from "./page/phone";
+import { readSettings, safely, writeSettings } from "./page/settings";
+import { createPicture } from "./picture";
+import type { Best } from "./rules/records";
+import { createRules, gripOf } from "./rules/rules";
+import { createSound } from "./sound";
+
+const RECORDS = "thin-skin.records";
+/** Remembers which browser loses the GPU over the full jelly, until there is another version of it. */
+const PLAIN = "thin-skin.plain";
+/** The one that every run begins with is made first. */
+const FIRST: MouldId = "dome";
+/** A frame that took longer than this makes the game slower. */
+const LONGEST = 1 / 30;
+/** Milliseconds after which one may play although not everything is prepared yet. */
+const PATIENCE = 4000;
+/** Milliseconds and pixels up to which a press is a tap. */
+const TAP = { time: 350, way: 10 } as const;
+
+const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+const keep = safely(() => localStorage), settings = readSettings(keep, matchMedia("(prefers-reduced-motion: reduce)").matches);
+await next("stage");
+const stand = openBench(canvas, [FIRST, ...FILLED.filter((mould) => mould !== FIRST)], keep.read(PLAIN) === navigator.userAgent), { bench, stage } = stand;
+const picture = createPicture(stage, bench), sound = createSound(), pulse = new Pulse();
+const rules = createRules({ read: () => keep.read(RECORDS), write: (text) => keep.write(RECORDS, text) });
+stand.onStroke = picture.stroke;
+
+/** The records that the run at hand has to beat. */
+let before: Best = rules.records.best;
+let isFinger = matchMedia("(pointer: coarse)").matches;
+/** How much farther out lines are than for a mouse on a usual screen. It stays the same in a run. */
+let grip = 1;
+
+const flow = new Flow({
+  words: () => page.tell(rules.tally, before),
+  next: () => begin("ready"),
+});
+const page = createPage(document.querySelector<HTMLElement>("#ui")!, settings, () => bench.half, rules.records, {
+  onKeep: keepIt,
+  onPause: () => halt(true),
+  onResume: () => halt(false),
+  onPress: () => sound.button(),
+  onSettings(changed) {
+    writeSettings(keep, changed);
+    apply();
+  },
+});
+
+function apply(): void {
+  sound.setMusic(settings.music);
+  sound.setEffects(settings.effects);
+  sound.setMuted(settings.muted);
+  picture.still = settings.calm;
+}
+
+/** Hangs up the first jelly of a run, which begins with the first cut. */
+function begin(showing: "title" | "ready"): void {
+  before = rules.records.best;
+  grip = gripOf(innerHeight / (2 * bench.half.y), isFinger);
+  rules.start(Math.floor(Math.random() * 1e9), bench.half, grip);
+  page.show(showing);
+}
+
+function keepIt(): void {
+  if (flow.scene !== "play") return;
+  if (rules.can) return rules.keep();
+  page.refuse();
+  sound.button(false);
+}
+
+function halt(on: boolean): void {
+  if (on) sound.pause();
+  else sound.resume();
+  stand.halt(on);
+  if (on) page.halt(true);
+  else page.halt(false);
+}
+
+/** Along the right side of the first jelly, well away from its honey: how one begins, in metres for a size of 1. */
+const SWIPE = { from: { x: 0.72, y: 0.9 }, to: { x: 1.02, y: -0.75 } } as const;
+let swipe: { readonly from: Spot; readonly to: Spot } = SWIPE;
+/** Cuts there, for somebody who cannot swipe, or only taps. */
+async function show(): Promise<void> {
+  const { from, to } = swipe, STEPS = 11;
+  for (let i = 0; i <= STEPS && flow.scene === "ready"; i++) {
+    const at: Spot = { x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS };
+    stand.stroke(i ? "move" : "start", at);
+    if (i === STEPS) stand.stroke("end", at);
+    await new Promise((done) => requestAnimationFrame(done));
+  }
+}
+
+/** Lets the world go on by so many seconds. The last picture was `gap` seconds ago, which can be longer. */
+function advance(real: number, gap = real): void {
+  const happened = stand.step(real), { commands, events: told } = rules.step(real, happened);
+  for (const command of commands) {
+    bench.do(command);
+    if (command.kind !== "hang") continue;
+    const { order } = command, { from, to } = SWIPE, sized = ({ x, y }: Spot): Spot => ({ x: x * order.size, y: y * order.size });
+    picture.grip = grip;
+    page.hang(order, grip);
+    swipe = { from: sized(from), to: sized(to) };
+    page.point(swipe.from, swipe.to);
+  }
+  const events: readonly GameEvent[] = [...happened, ...told];
+  for (const event of events) {
+    if (event.kind === "run" && event.phase === "start") {
+      flow.start();
+      page.show("play");
+    } else if (event.kind === "burst" && rules.learns) page.forgive();
+    else if (event.kind === "run" && event.phase === "over") {
+      flow.over();
+      page.show("burst");
+    }
+  }
+  picture.hear(events, real);
+  stand.draw(real, gap);
+  sound.hear(events, real);
+  page.hear(events);
+  if (!settings.buzz) return;
+  const buzz = pulse.hear(events, real);
+  if (buzz) navigator.vibrate?.(buzz);
+}
+
+/** A picture that stands still is not drawn again by itself. */
+const redraw = () => page.isHalted && requestAnimationFrame(() => stand.draw(0));
+function arrange(): void {
+  page.place();
+  redraw();
+}
+addEventListener("resize", arrange);
+
+/** Milliseconds that a browser has to give the GPU back to a page that can be seen, and then to draw everything again. */
+const GPU_BACK = 4000, GPU_LONG = 60_000;
+canvas.addEventListener("webglcontextlost", () => {
+  if (stage.isPlain) keep.write(PLAIN, navigator.userAgent);
+  let waited = 0;
+  const wait = setInterval(() => {
+    if (stage.isAlive) {
+      clearInterval(wait);
+      redraw();
+    } else if (!document.hidden && (waited += 100) >= (canvas.getContext("webgl2")?.isContextLost() ? GPU_BACK : GPU_LONG)) {
+      // Some never do, and then only a new page helps.
+      clearInterval(wait);
+      location.reload();
+    }
+  }, 100);
+});
+
+/** Where a press began, to tell a tap from a swipe. */
+let pressed: { id: number; x: number; y: number; time: number } | null = null;
+addEventListener("pointerdown", ({ pointerId: id, clientX: x, clientY: y, timeStamp: time, pointerType, target }) => {
+  sound.unlock();
+  isFinger = pointerType !== "mouse";
+  pressed = null;
+  if (target !== canvas) return;
+  // One touch anywhere, and the next jelly comes.
+  if (!flow.touch()) pressed = { id, x, y, time };
+}, { capture: true });
+addEventListener("pointerup", ({ pointerId: id, clientX: x, clientY: y, timeStamp: time }) => {
+  if (pressed?.id !== id || time - pressed.time > TAP.time || Math.hypot(x - pressed.x, y - pressed.y) > TAP.way) return;
+  if (!bench.touches({ x: ((2 * x) / innerWidth - 1) * bench.half.x, y: (1 - (2 * y) / innerHeight) * bench.half.y })) return;
+  if (flow.scene === "play") keepIt();
+  // Who taps sees how it is done.
+  else if (flow.scene === "ready") void show();
+});
+addEventListener("keydown", (event) => {
+  const { key, repeat, metaKey, ctrlKey, altKey } = event;
+  if (page.isHalted || repeat || metaKey || ctrlKey || altKey) return;
+  sound.unlock();
+  if (key === "Escape" || key === "p") halt(true);
+  // A button that has the focus is pressed by itself.
+  else if ((key === " " || key === "Enter") && !(document.activeElement instanceof HTMLButtonElement)) {
+    if (flow.scene === "play") keepIt();
+    else if (!flow.touch() && flow.scene === "ready") void show();
+  } else return;
+  event.preventDefault();
+});
+keepStill(canvas);
+
+let last = performance.now();
+/** How many frames in a row went wrong. The game gets over one, but not over a second of them. */
+let wrong = 0;
+const TOO_WRONG = 60;
+/** A phone that lies on the table stays cool: milliseconds without a touch until the picture is drawn 30 times a second, and not at all. */
+const RESTS = { slow: 12_000, stop: 120_000 } as const, SLOWLY = 30;
+let touched = performance.now();
+for (const type of ["pointerdown", "pointermove", "keydown", "resize"]) addEventListener(type, () => (touched = performance.now()), { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => (touched = performance.now()));
+
+function frame(now: number): void {
+  if (wrong === TOO_WRONG) return page.giveUp();
+  requestAnimationFrame(frame);
+  const alone = flow.scene === "ready" ? now - touched : 0, isSlow = alone > RESTS.slow;
+  if (page.isHalted || alone > RESTS.stop || (isSlow && now - last < SLOWLY)) return void (page.isHalted && (last = now));
+  const gap = Math.max(0, (now - last) / 1000), real = Math.min(LONGEST, gap);
+  last = now;
+  wrong++;
+  if (flow.scene === "ready") stage.change();
+  flow.step(real);
+  // Pictures that come late on purpose are no reason to make them simpler.
+  advance(real, isSlow ? 1 / 60 : gap);
+  page.frame(real);
+  wrong = 0;
+}
+
+apply();
+arrange();
+await next("bench");
+await stand.started;
+// If the GPU is lost already, the loading screen stays until it is back.
+while (!stage.isAlive) await new Promise((done) => setTimeout(done, 50));
+await Promise.race([stand.ready, new Promise((done) => setTimeout(done, PATIENCE))]);
+await next("first");
+const isDriven = new URLSearchParams(location.search).has("driven");
+begin("title");
+// The first pictures take longest, and nobody has to see that.
+for (let i = 0; i < 2; i++) advance(1 / 60);
+if (!isDriven) {
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
+performance.mark("ready");
+openUp();
+if (import.meta.env.PROD) void keepFresh("./sw.js", () => flow.scene !== "ready").catch(() => {});
+
+if (import.meta.env.DEV) Object.assign(window, { stand, bench, rules, flow, page, picture, sound, advance });

@@ -1,0 +1,169 @@
+/** Everything on the page but the jelly. It only listens, and says when somebody presses something. */
+import type { GameEvent, Order, Spot } from "../contract";
+import type { Best, Records, Tally } from "../rules/records";
+import { Digits } from "./digits";
+import { add } from "./dom";
+import { Hud } from "./hud";
+import { isCalm, play, setCalm, spring } from "./motion";
+import { Panel } from "./panel";
+import { pixelsOf, shapeOf, zoomOf } from "./places";
+import type { Settings } from "./settings";
+import { tubeLine } from "./tubes";
+import { fate, inMillimetres, number, verdict } from "./words";
+import "./page.css";
+
+/** Change it here, in index.html and in public/manifest.webmanifest. How thick the skin of each word is says what it says. */
+const NAME = [["thin", 0.8, 8], ["skin", 13, 8]] as const;
+/** Seconds after which it is shown how to begin: on the title, and after a run, where one knows. */
+const HINTS = { title: 1, again: 3 } as const;
+
+export interface PageHooks {
+  onKeep(): void;
+  onPause(): void;
+  onResume(): void;
+  onSettings(settings: Settings): void;
+  onPress(): void;
+}
+
+/** `title` and `ready` are the same but for what is written there: a jelly hangs, and the first cut begins a run. */
+export type Showing = "title" | "ready" | "play" | "burst";
+
+export interface Page {
+  hear(events: readonly GameEvent[]): void;
+  frame(real: number): void;
+  show(showing: Showing): void;
+  /** What hangs there from now on. `grip` is how much farther out lines are here than for a mouse. */
+  hang(order: Order, grip: number): void;
+  /** A run is over: what one reads about it. `before` are the records that it had to beat. */
+  tell(tally: Tally, before: Best): void;
+  /** Where it is shown how to swipe, from one place of the bench to another. */
+  point(from: Spot, to: Spot): void;
+  /** Nothing can be kept yet. */
+  refuse(): void;
+  /** What hung there burst, and it cost nothing. */
+  forgive(): void;
+  halt(on: boolean): void;
+  /** Nothing goes on any more. Offers to load the page again. */
+  giveUp(): void;
+  /** The window has another size. */
+  place(): void;
+  readonly isHalted: boolean;
+}
+
+const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg>`;
+const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg>`;
+
+export function createPage(root: HTMLElement, settings: Settings, half: () => Spot, records: Records, hooks: PageHooks): Page {
+  const hud = new Hud(root, half, records, hooks.onKeep);
+
+  const title = add(root, "title", "h1");
+  title.setAttribute("aria-label", NAME.map(([word]) => word).join(" "));
+  for (const [word, skin, core] of NAME) title.append(tubeLine(word, skin, core));
+  const letters = [...title.querySelectorAll<HTMLElement>(".tubes > span")];
+  const kept = add(root, "kept", "p");
+
+  const end = add(root, "end"), total = new Digits(end, "total", "tube", "centre"), judged = add(end, "judged", "p"), lost = add(end, "lost", "p");
+  const hint = add(root, "hint", "div", "<span><i></i></span><b></b>"), [light, hinted] = [...hint.children] as [HTMLElement, HTMLElement];
+  hint.setAttribute("aria-hidden", "true");
+  const says = add(root, "says", "p");
+  says.setAttribute("role", "status");
+
+  const button = add(root, "menu", "button", GEAR + BARS);
+  button.type = "button";
+  button.onclick = () => {
+    hooks.onPress();
+    hooks.onPause();
+  };
+
+  const calm = (): void => {
+    setCalm(settings.calm);
+    document.documentElement.dataset.motion = settings.calm ? "less" : "full";
+  };
+  calm();
+  const panel = new Panel(root, settings, {
+    onPress: hooks.onPress,
+    onClose: hooks.onResume,
+    onChange(changed) {
+      calm();
+      hooks.onSettings(changed);
+    },
+  });
+
+  let showing: Showing = "title", waits = Infinity, from: Spot = { x: 0, y: 0 }, to: Spot = { x: 0, y: 0 };
+  const isWaiting = () => showing === "title" || showing === "ready";
+
+  function aim(): void {
+    const room = { width: innerWidth, height: innerHeight }, a = pixelsOf(from, half(), room), b = pixelsOf(to, half(), room);
+    hint.style.setProperty("--long", `${Math.hypot(b.x - a.x, b.y - a.y)}px`);
+    light.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
+    hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 26}px) translateX(-50%)`;
+  }
+
+  return {
+    get isHalted() {
+      return panel.isOpen;
+    },
+    hear: (events) => hud.hear(events),
+    frame(real) {
+      hud.frame(real);
+      total.frame(real);
+      if ((waits -= real) > 0) return;
+      waits = Infinity;
+      if (isWaiting()) hint.classList.add("shown");
+    },
+    show(now) {
+      const was = showing;
+      showing = now;
+      root.dataset.showing = now;
+      button.setAttribute("aria-label", isWaiting() ? "Settings" : "Pause");
+      hint.classList.remove("shown");
+      waits = now === "title" ? HINTS.title : now === "ready" ? HINTS.again : Infinity;
+      hinted.textContent = now === "title" ? "Swipe" : "";
+      if (now === "play") root.classList.remove("told");
+      if (now === "title") {
+        const { score, skin } = records.best;
+        kept.innerHTML = score ? `<span>Best <b>${number(score)}</b></span>${skin === null ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
+        if (!isCalm()) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
+      }
+      // The letters drip away, as thick as honey does.
+      if (was === "title" && now === "play" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" }));
+    },
+    hang: (order, grip) => hud.hang(order, grip),
+    tell(tally, before) {
+      const { text, isBest } = verdict(tally, before), told = fate(tally);
+      total.set(0);
+      total.roll(tally.score, 0.7);
+      judged.textContent = text;
+      judged.classList.toggle("gold", isBest);
+      lost.innerHTML = told.map((one) => `<span>${one}</span>`).join("");
+      says.textContent = [`${tally.score} points`, text, ...told].filter(Boolean).join(". ");
+      root.classList.add("told");
+      if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
+    },
+    point(a, b) {
+      [from, to] = [a, b];
+      aim();
+    },
+    refuse: () => hud.pot.refuse(),
+    forgive: () => hud.forgive(),
+    halt(on) {
+      root.classList.toggle("halted", on);
+      // What moves on the page stands still with the jelly.
+      for (const one of root.getAnimations({ subtree: true })) {
+        if (on && one.playState === "running") one.pause();
+        else if (!on && one.playState === "paused") one.play();
+      }
+      if (on) panel.open(!isWaiting());
+    },
+    giveUp() {
+      const again = add(root, "sorry", "button", "<b>The jelly got stuck</b><span>Start again</span>");
+      again.onclick = () => location.reload();
+      again.focus();
+    },
+    place() {
+      root.dataset.shape = shapeOf(innerWidth, innerHeight);
+      document.documentElement.style.setProperty("--k", String(zoomOf(innerWidth, innerHeight)));
+      aim();
+    },
+  };
+}

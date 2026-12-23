@@ -30,8 +30,14 @@ export const TUNING = {
 };
 export type Tuning = typeof TUNING;
 
-/** Seconds: from a jelly that was kept to the next, and from a burst that costs nothing to the next try. */
-export const NEXT = 0.12, AGAIN = 1.1;
+/** How much farther out the line is on the first jellies that somebody ever sees. On the first one every slice counts. */
+export const LESSON = [5, 1.6] as const;
+
+/**
+ * Seconds: from a jelly that leaves to the next, for which a peeled one still hangs there to be looked at, and from a burst
+ * that costs nothing to the next try.
+ */
+export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = 1.1;
 
 /** Names for a skin, from this many millimetres down. Each is half as thick as the one before. */
 export const NAMES = [

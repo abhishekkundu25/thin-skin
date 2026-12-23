@@ -1,7 +1,7 @@
 import type { Command, GameEvent, JellyId, Rules, Spot } from "../contract.ts";
 import { levelOf } from "./levels.ts";
 import { createRecords, type Best, type Keep, type Records, type Tally } from "./records.ts";
-import { AGAIN, GRIP, NAMES, NEXT, TUNING, type Tuning } from "./tuning.ts";
+import { ADMIRED, AGAIN, GRIP, NAMES, NEXT, TUNING, type Tuning } from "./tuning.ts";
 
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 
@@ -13,6 +13,8 @@ export interface Game extends Rules {
   readonly tally: Tally;
   /** Whether this is the first run ever, and nothing was kept in it yet. A burst costs nothing then. */
   readonly learns: boolean;
+  /** Whether what hangs there can be kept now. */
+  readonly can: boolean;
 }
 
 /** From how many pixels a metre of the bench is wide, and whether it is a finger that cuts. */
@@ -35,8 +37,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   const records = createRecords(keep);
   let seed = 0, half: Spot = { x: 1, y: 1 }, grip = 1, number = 0, ids = 0, wants = false;
   let phase: "off" | "ready" | "run" | "over" = "off", hanging: Hanging | null = null;
-  /** Seconds until the next jelly comes, and whether the run begins anew with it. */
-  let wait = Infinity, anew = false;
+  /** Seconds until what was kept is taken away, until the next jelly comes, and whether the run begins anew with it. */
+  let leaves = Infinity, wait = Infinity, anew = false;
   /** What is to be beaten in this run. */
   let bar: Best = records.best;
   let tally = empty(), heat = 0;
@@ -46,7 +48,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   const learns = () => records.runs === 0 && tally.kept === 0;
 
   function hang(): void {
-    const level = levelOf(++number, seed, half, grip, heat, tuning), id = ++ids;
+    const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs === 0), id = ++ids;
     hanging = { id, need: level.need, pot: 0, times: 1, skin: null, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
@@ -104,10 +106,11 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       if (skin < (bar.skin ?? Infinity)) record("skin", skin);
       if (gain > bar.pot) record("pot", gain);
     }
-    commands.push({ kind: "take" });
     hanging = null;
     heat += tuning.heat.keep;
-    wait = NEXT;
+    // The greatest moment of the game is there to be seen.
+    leaves = peeled ? ADMIRED : 0;
+    wait = leaves + NEXT;
   }
 
   /** Only the skin can be beaten again and again in one run. The others would be, with every jelly from then on. */
@@ -141,8 +144,11 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     get learns() {
       return learns();
     },
+    get can() {
+      return hanging !== null && hanging.pot > 0;
+    },
     start(newSeed, size, newGrip = 1) {
-      [seed, half, grip, bar, wants, anew] = [newSeed, size, newGrip, records.best, false, false];
+      [seed, half, grip, bar, wants, anew, leaves] = [newSeed, size, newGrip, records.best, false, false, Infinity];
       [commands, events] = [[{ kind: "time", pace: 1, over: 0 }], []];
       ready();
     },
@@ -157,6 +163,10 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       }
       if (wants) keepIt(false);
       wants = false;
+      if (leaves < Infinity && (leaves -= dt) <= 0) {
+        leaves = Infinity;
+        commands.push({ kind: "take" });
+      }
       if (phase !== "over" && (wait -= dt) <= 0) {
         if (anew) {
           anew = false;

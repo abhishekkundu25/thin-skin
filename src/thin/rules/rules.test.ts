@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Command, GameEvent, Spot } from "../contract.ts";
 import { createRecords, type Keep } from "./records.ts";
 import { createRules, gripOf, type Game } from "./rules.ts";
-import { AGAIN, NEXT, TUNING } from "./tuning.ts";
+import { ADMIRED, AGAIN, NEXT, TUNING } from "./tuning.ts";
 
 const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 };
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
@@ -109,6 +109,13 @@ describe("keeping", () => {
     const one = table(), { pot } = one.cut(1);
     const { gain } = one.cut(0.5, { bare: 0.9 });
     expect(one.last("kept")).toMatchObject({ peeled: true, gain: Math.round((pot + gain) * TUNING.prize) });
+    // It hangs there for a moment to be looked at.
+    one.step(ADMIRED - 0.1);
+    expect(one.commands.at(-1)!.kind).toBe("hang");
+    one.step(0.15);
+    expect(one.commands.at(-1)!.kind).toBe("take");
+    one.step(NEXT);
+    expect(one.last("goal")!.number).toBe(2);
   });
 });
 
