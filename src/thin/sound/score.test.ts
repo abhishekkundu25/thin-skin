@@ -128,3 +128,25 @@ it("leaves the ring open on a manual keep and starts low on the next jelly", () 
   expect(rim.every(v => v[3] < pitch(12))).toBe(true);
   expect(rim.at(-1)![3]).toBeLessThan(1);
 });
+
+it("gives a score record one flourish even when three records fall at once", () => {
+  const { frame, voices } = rig();
+  const record = { kind: "record", what: "score", value: 820, before: 800 } as const;
+  frame(1, keep(820), record, { ...record, what: "pot" }, { ...record, what: "skin" });
+  const gold = voices.filter(v => v[0] === "gold");
+  expect(gold.map(v => Math.sign(v[4]))).toEqual([-1, 1]);
+  expect(voices.some(v => v[6] === "ring")).toBe(false);
+});
+
+it("celebrates only a beaten best when the score comes up, and lets the player skip it", () => {
+  for (const best of [0, 500, 700, 900]) {
+    const { frame, voices, out } = rig();
+    frame(0, { ...start, best });
+    frame(1, burst, { ...start, phase: "over", best: Math.max(best, 700), score: 700 });
+    const gold = voices.filter(v => v[0] === "gold");
+    expect(gold).toHaveLength(best === 500 ? 2 : 0);
+    expect(gold.every(v => v[1] >= 1.9 && v[6] === "chord")).toBe(true);
+    frame(1.3, { ...start, phase: "ready" });
+    expect(out.cancel).toHaveBeenCalledWith("chord", 1.3);
+  }
+});

@@ -18,6 +18,7 @@ export class Score {
   private crowd = 0;
   private rim = 0;
   private over = false;
+  private best = 0;
 
   constructor(private readonly out: Output, seed: number) {
     this.song = new Song(out, seed);
@@ -35,8 +36,11 @@ export class Score {
     for (const e of events) {
       switch (e.kind) {
         case "run":
+          if (e.phase !== "over") this.best = e.best;
           if (e.phase === "over") {
             if (!this.over) this.break(now, 0, 1, 0);
+            // The end card arrives after the burst. Its best already includes this run.
+            if (this.best > 0 && e.score > this.best) this.feast(Math.max(now, this.burst + 0.9), true);
           } else if (e.phase === "start" && !this.over) {
             // The rules announce the start just after the first shave.
             this.song.quiet = false;
@@ -77,6 +81,10 @@ export class Score {
           if (now - this.lastRecord < 0.32) break;
           this.lastRecord = now;
           const at = Math.max(now, this.burst + breath);
+          if (e.what === "score") {
+            this.feast(at + 0.23, false);
+            break;
+          }
           this.out.play("pearl", at + 0.086, 0.094, pitch(7), -0.23, 2, "ring");
           this.out.play("crystal", at + 0.177, 0.099, pitch(e.what === "skin" ? 14 : 12), 0.24, 3, "ring");
           break;
@@ -161,6 +169,22 @@ export class Score {
         this.out.play("crystal", now + 0.23 + i * 0.085, 0.158 * 0.9 ** i, pitch(n), 0.6 - i * 0.2, 3, "chord");
       }
     }
+  }
+
+  private feast(at: number, finale: boolean) {
+    // A quick turn at the keep. Spread it out when the score rolls up at the end.
+    const beat = finale ? 0.27 : 0.095;
+    if (finale) {
+      this.out.play("land", at, 0.35, 1, 0, 4, "chord");
+      for (const [i, n] of [-5, 0, 4, 7].entries()) {
+        this.out.play("felt", at + i * 0.059, 0.187, pitch(n), 0.42 - 0.28 * i, 3, "chord");
+      }
+    }
+    for (const [i, n] of [9, 7, 4, 12].entries()) {
+      this.out.play("crystal", at + beat * i, finale ? 0.178 : 0.128, pitch(n), -0.45 + 0.3 * i, 3, "chord");
+    }
+    this.out.play("gold", at + 2 * beat, 0.139, 1, -0.76, 2, "chord");
+    this.out.play("gold", at + 3 * beat, 0.121, 1.002, 0.76, 2, "chord");
   }
 
   private break(now: number, deep: number, speed: number, side: number) {

@@ -104,6 +104,19 @@ function rim(t: Tape) {
   hiss(t, 0, 870, 2650, 0.018, 0.032, 0.039, 4);
 }
 
+// Tiny struck flecks, high and close together at first, settling into D major.
+function gold(t: Tape) {
+  const tones = [2, 2.52, 3, 4, 5.04, 6, 8];
+  const r = t.random;
+  for (let i = 0; i < 24; i++) {
+    const u = (i + r()) / 24;
+    const hz = D * tones[Math.floor(r() * (7 - 4 * u))] * between(r, 0.997, 1.003);
+    const at = 0.78 * u ** 1.38;
+    mode(t, hz, (1 - 0.7 * u) * between(r, 0.4, 1), 0.003, 0.04 + u * 0.07, at);
+    mode(t, hz * 2.013, 0.18 * (1 - u), 0.001, 0.027, at);
+  }
+}
+
 function felt(t: Tape) {
   mode(t, D, 1, 0.006, 0.59);
   mode(t, D + 0.76, 0.43, 0.012, 0.64);
@@ -176,6 +189,7 @@ export function makeBank(seed: number) {
       hiss(t, 0, 407, 94, 0.012, 0.04, 0.1, 1.4);
     }),
     rim: patch(1.2, 1, rim), felt: patch(3.1, 1, felt), string: patch(4.6, 1, string), rub: patch(2.6, 3, rub),
+    gold: patch(1.46, 3, gold),
   };
 }
 

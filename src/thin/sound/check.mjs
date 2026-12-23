@@ -92,7 +92,7 @@ function summary(times) {
 async function render(name, native, pace) {
   const frames = script(name);
   if (pace) frames.length = Math.min(frames.length, 600);
-  const music = ["music", "run", "stakes", "stress", "peel"].includes(name) ? 1 : 0;
+  const music = ["music", "run", "stakes", "stress", "peel", "best"].includes(name) ? 1 : 0;
   const { ctx, mixer, score } = await setup(frames.length / 60, native, music, name === "music" ? 0 : 1);
   const process = pace && !native ? await probe(mixer) : undefined;
   const times = [], work = [];
