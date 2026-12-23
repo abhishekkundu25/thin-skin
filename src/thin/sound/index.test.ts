@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createSound } from ".";
-import { hung, shave, start } from "./takes";
+import { burst, hung, shave, start } from "./takes";
 
 const play = vi.fn();
 vi.mock("./mix", async load => ({
@@ -10,6 +10,7 @@ vi.mock("./mix", async load => ({
     frame() { return 0; }
     cancel() {}
     duck() {}
+    quiet() {}
     flush() {}
   },
 }));
@@ -167,5 +168,33 @@ it("replaces a pre-opened device that never woke on the previous gesture, reusin
   expect(next.state).toBe("running");
   sound.hear([shave(0.5)], 1 / 60);
   expect(play.mock.calls.filter(([name]) => name === "shear")).toHaveLength(1);
+  sound.dispose();
+});
+
+it("keeps the whole first cut if the sample worker finishes during the swipe", async () => {
+  vi.stubGlobal("navigator", { userActivation: { hasBeenActive: false } });
+  const { worker, sound } = page();
+  sound.unlock();
+  sound.hear([shave(2), start, {
+    kind: "pot", gain: 40, pot: 40, at: burst.at, skin: 2, times: 2, can: true, word: null, ring: 0.4,
+  }], 1 / 60);
+  worker.onmessage({ data: {} });
+  await Promise.resolve();
+  const cues = play.mock.calls.map(([name]) => name);
+  expect(cues).toContain("shear");
+  expect(cues).toContain("rim");
+  expect(cues.filter(name => name === "pearl")).toHaveLength(2);
+  sound.dispose();
+});
+
+it("keeps the depth of a fatal opening cut when the worklet loads late", async () => {
+  const { worker, sound } = page();
+  sound.unlock();
+  sound.hear([burst, { ...start, phase: "over" }], 1 / 60);
+  worker.onmessage({ data: {} });
+  await Promise.resolve();
+  const snaps = play.mock.calls.filter(([name]) => name === "snap");
+  expect(snaps).toHaveLength(1);
+  expect(snaps[0][3]).toBeLessThan(1.16);
   sound.dispose();
 });

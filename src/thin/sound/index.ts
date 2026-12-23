@@ -31,9 +31,16 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
   let preview: "music" | "effects" | undefined;
   let pendingButton: boolean | undefined;
   const pending = new Map<string, GameEvent>();
-  let opening = -Infinity;
+  let opening: { at: number; frame: readonly GameEvent[] } | undefined;
 
   // Keep state across a call, without playing every missed swipe on return.
+  function remember(batch: readonly GameEvent[]) {
+    for (const e of batch) {
+      if (e.kind === "run" && e.phase !== "start") pending.clear();
+      if (e.kind === "run" || e.kind === "heat" || e.kind === "dare") pending.set(e.kind, e);
+    }
+  }
+
   function hear(batch: readonly GameEvent[]) {
     if (unlocked && ctx?.state === "running") warm = "done";
     if (unlocked && paused && preview && ctx?.state === "running" && mixer && !background) {
@@ -42,22 +49,17 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     }
     // Touch can activate the device only on lift. Put the first cut on its stopped clock.
     const cut = first && unlocked && batch.some(e => e.kind === "shave" || e.kind === "burst");
-    if (paused || !unlocked || !ctx || !mixer || !score || background || (ctx.state !== "running" && !cut)) {
-      for (const e of batch) {
-        if (e.kind === "run" && e.phase !== "start") pending.clear();
-        if (unlocked && ctx && !mixer && !paused && !background && (e.kind === "hung" || e.kind === "shave")) {
-          // The first jelly can arrive while addModule is still in flight.
-          pending.set("opening", e);
-          opening = performance.now();
-        }
-        if (e.kind === "run" || e.kind === "heat" || e.kind === "dare") pending.set(e.kind, e);
-      }
+    if (!mixer && unlocked && !paused && !background && (cut || batch.some(e => e.kind === "hung"))) {
+      // The samples or worklet can still be in flight. Keep the cut and its pot together.
+      opening = { at: performance.now(), frame: batch };
       return;
+    }
+    if (paused || !unlocked || !ctx || !mixer || !score || background || (ctx.state !== "running" && !cut)) {
+      return remember(batch);
     }
     first = false;
     const now = mixer.frame(ctx.currentTime);
     if (pending.size) {
-      if (performance.now() - opening > 180) pending.delete("opening");
       batch = [...pending.values(), ...batch];
       pending.clear();
     }
@@ -74,7 +76,12 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     mixer = new Mixer(ctx, bank, seed, worklet, levels);
     score = new Score(mixer, seed);
     if (paused) mixer.pause(ctx.currentTime);
-    hear([]);
+    if (opening && performance.now() - opening.at > 180) {
+      remember(opening.frame);
+      opening = undefined;
+    }
+    hear(opening?.frame ?? []);
+    opening = undefined;
   }
 
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -130,7 +137,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
 
   function hide() {
     background = true;
-    pending.delete("opening");
+    opening = undefined;
     if (ctx?.state === "running") void ctx.suspend().catch(() => {});
   }
 
@@ -159,7 +166,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     pause() {
       if (paused) return;
       paused = true;
-      pending.delete("opening");
+      opening = undefined;
       if (ctx) mixer?.pause(ctx.currentTime);
     },
     resume() {
