@@ -5,8 +5,8 @@ import { tubeLine } from "./tubes";
 
 /** Seconds for which the button is quiet while a number says what to do. */
 const QUIET = 1.7;
-/** Pixels of a phone between the button and the ring around it. */
-const AROUND = 6;
+/** Pixels of a phone between the button and the ring around it, and how much of that picture there is around the button. */
+const AROUND = 6, BESIDE = 14;
 
 /** The button below, which is the pot: dark glass that says what to do while there is nothing to keep, and full of honey when there is. */
 export class Pot {
@@ -40,8 +40,10 @@ export class Pot {
 
   /** The button has another size. The ring begins below it, goes up on both sides, and closes in the middle above. */
   fit(zoom: number): void {
-    const { offsetWidth: w, offsetHeight: h } = this.button, far = AROUND * zoom, r = h / 2 + far, side = w / 2 - h / 2;
-    const way = `M${w / 2} ${h + far}h${-side}a${r} ${r} 0 0 1 0 ${-2 * r}h${2 * side}a${r} ${r} 0 0 1 0 ${2 * r}z`;
+    // Safari cuts it off at its own edge, so that has to be farther out than the ring.
+    const { offsetWidth: w, offsetHeight: h } = this.button, far = AROUND * zoom, more = BESIDE * zoom, r = h / 2 + far, side = w / 2 - h / 2;
+    const way = `M${more + w / 2} ${more + h + far}h${-side}a${r} ${r} 0 0 1 0 ${-2 * r}h${2 * side}a${r} ${r} 0 0 1 0 ${2 * r}z`;
+    Object.assign(this.rings.style, { left: `${-more}px`, top: `${-more}px`, width: `${w + 2 * more}px`, height: `${h + 2 * more}px` });
     for (const path of this.rings.children) {
       path.setAttribute("d", way);
       path.setAttribute("pathLength", "100");

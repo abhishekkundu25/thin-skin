@@ -292,9 +292,7 @@ body {
 }
 /* How far it is to a jelly that is thin all around. */
 .pot .ring {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+  border-radius: 0;
   fill: none;
   stroke-linecap: butt;
   stroke-dasharray: 0 100 0 0;
@@ -570,6 +568,10 @@ body {
   justify-content: flex-end;
   right: var(--right);
 }
+/* There is no room for more beside the loupe. */
+[data-shape="tall"] .kept:not(.alone) span + span {
+  display: none;
+}
 /* Where the loupe would be if there was a picture for it. */
 [data-shape="tall"] .kept.alone {
   left: calc(var(--left) + 4px);
@@ -577,7 +579,7 @@ body {
   bottom: calc(var(--bottom) + 58px * var(--k));
   flex-direction: column;
   gap: 0.2em;
-  font-size: 0.86em;
+  font-size: min(0.86em, 3.5vw);
 }
 [data-shape="wide"] .kept {
   bottom: calc(var(--bottom) + 72px * var(--k));
@@ -781,7 +783,8 @@ body {
 
 /* All shapes, and what one has done with each. */
 .shelf {
-  --cell: calc(33px * var(--k));
+  /* On a small phone it makes room for the loupe beside it. */
+  --cell: min(33px * var(--k), (100vw - var(--left) - var(--right) - 120px * var(--k)) / 7);
   right: calc(var(--right) - 3px);
   bottom: calc(var(--bottom) + 44px * var(--k));
   display: grid;
