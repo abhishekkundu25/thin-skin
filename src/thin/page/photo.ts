@@ -15,6 +15,8 @@ const WAIT = 0.1;
 const SIDE = 640, METRES = 2.6;
 /** Where the thinnest skin of each shape stays, how large it is there in pixels, and how good. That is about 15 kilobytes. */
 const KEPT = { key: "thin-skin.skin.", side: 320, quality: 0.85 } as const;
+/** Milliseconds for which it cannot be pressed at first, because a second tap on the way to the next jelly lands on it easily. */
+const DEAF = 800;
 /** Of the picture that is sent. */
 const CARD = { width: 1080, height: 1350 } as const;
 
@@ -38,6 +40,8 @@ export class Photo {
   private readonly best = canvasOf(SIDE, SIDE);
   private readonly taken = canvasOf(SIDE, SIDE);
   private seen = Infinity;
+  /** When it came. */
+  private since = 0;
   private skin = Infinity;
   private newest = Infinity;
   private coming: { readonly at: Spot; readonly skin: number; wait: number } | null = null;
@@ -51,7 +55,7 @@ export class Photo {
     this.number = add(this.button, "engraved");
     add(this.button, "send", "span", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5L16 7.5M6 12v6.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>`);
     this.button.onclick = () => {
-      if (this.seen === Infinity) return;
+      if (this.seen === Infinity || performance.now() - this.since < DEAF) return;
       onPress();
       void this.send();
     };
@@ -160,6 +164,7 @@ export class Photo {
   private come(): void {
     const isThere = this.button.classList.contains("shown");
     this.button.classList.add("shown");
+    if (!isThere) this.since = performance.now();
     play(this.button, isCalm() ? [{ opacity: 0 }, { opacity: 1 }] : isThere ? spring((p) => ({ transform: `scale(${0.92 + 0.08 * p})` }), 1.3) : spring((p) => ({ opacity: Math.min(1, 2 * p), transform: `scale(${0.6 + 0.4 * p}) rotate(${-24 * (1 - p)}deg)` }), 1.3), { duration: isThere ? 420 : 760, delay: isThere ? 0 : 260, fill: "backwards" });
   }
 

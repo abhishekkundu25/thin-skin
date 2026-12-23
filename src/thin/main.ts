@@ -206,8 +206,8 @@ addEventListener("pointerdown", ({ pointerId: id, clientX: x, clientY: y, timeSt
 addEventListener("pointerup", ({ pointerId: id, clientX: x, clientY: y, timeStamp: time }) => {
   if (pressed?.id !== id || time - pressed.time > TAP.time || Math.hypot(x - pressed.x, y - pressed.y) > TAP.way) return;
   if (!bench.touches({ x: ((2 * x) / innerWidth - 1) * bench.half.x, y: (1 - (2 * y) / innerHeight) * bench.half.y })) return;
-  if (flow.scene === "play") keepIt();
-  // Who taps sees how it is done.
+  // Who taps sees how it is done. In play that keeps nothing, because to touch, think again and lift is the same.
+  if (flow.scene === "play") page.nudge(rules.can);
   else if (flow.scene === "ready") void show();
 });
 addEventListener("keydown", (event) => {

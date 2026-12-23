@@ -53,13 +53,13 @@ export class Hud {
   /** Seconds for which something else stands below the score. */
   private golden = 0;
 
-  constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, private readonly help: Help, onKeep: () => void) {
+  constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, private readonly help: Help, isFinger: () => boolean, onKeep: () => void) {
     this.root = add(parent, "hud");
     this.score = new Digits(this.root, "score", "tube", "centre");
     this.best = add(this.root, "best");
     this.beads = new Beads(this.root);
     this.thread = add(this.root, "thread");
-    this.pot = new Pot(this.root, onKeep);
+    this.pot = new Pot(this.root, isFinger, onKeep);
     this.tag = new Tag(this.root);
     this.gain = add(this.root, "gain", "canvas");
     Object.assign(this.gain, { width: 2.5 * WIDE, height: 2.5 * HIGH });

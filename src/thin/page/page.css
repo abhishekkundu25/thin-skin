@@ -349,6 +349,23 @@ body {
 .pot .inside b {
   font-weight: inherit;
 }
+/* The key that does the same, for who has one. */
+.pot .key {
+  top: auto;
+  bottom: calc(4px * var(--k));
+  text-align: center;
+  font-size: calc(11.5px * var(--k));
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgb(66 29 2 / 0.62);
+  opacity: 0;
+}
+.pot.can.keyed .key {
+  opacity: 1;
+}
+.pot.keyed .inside {
+  padding-bottom: calc(10px * var(--k));
+}
 .pot .inside .value {
   position: relative;
   contain: size;

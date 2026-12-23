@@ -21,8 +21,8 @@ export class Pot {
   private can = false;
   private quiet = 0;
 
-  constructor(parent: Element, onKeep: () => void) {
-    this.button = add(parent, "pot", "button", `<span class="glass"></span><span class="gold"></span><svg class="ring" aria-hidden="true"><path/><path class="glow"/><path class="full"/></svg><span class="told"></span><span class="inside"><b>Keep</b></span>`);
+  constructor(parent: Element, private readonly isFinger: () => boolean, onKeep: () => void) {
+    this.button = add(parent, "pot", "button", `<span class="glass"></span><span class="gold"></span><svg class="ring" aria-hidden="true"><path/><path class="glow"/><path class="full"/></svg><span class="told"></span><span class="inside"><b>Keep</b></span><small class="key">space</small>`);
     this.button.type = "button";
     this.button.onclick = onKeep;
     this.told = this.button.querySelector(".told")!;
@@ -69,6 +69,8 @@ export class Pot {
   /** What is in it after a cut that counted. */
   fill(pot: number): void {
     this.value.roll(pot, 0.35);
+    // Who has a mouse has keys as well.
+    this.button.classList.toggle("keyed", !this.isFinger());
     // The word and the number stand in the middle together.
     this.inside.style.setProperty("--wide", String(widthOf(pot)));
     if (!this.can) {
@@ -101,6 +103,11 @@ export class Pot {
   /** Asks to be pressed. */
   call(on: boolean): void {
     this.button.classList.toggle("calls", on);
+  }
+
+  /** Shows that it is here. */
+  nudge(): void {
+    play(this.button, isCalm() ? [{ opacity: 0.5 }, { opacity: 1 }] : spring((p) => ({ transform: `scale(${1.12 - 0.12 * p})` }), 2), { duration: 620 });
   }
 
   /** Nothing can be kept yet: it shakes its head and says what to do. */

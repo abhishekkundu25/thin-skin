@@ -51,6 +51,8 @@ export interface Page {
   tell(tally: Tally, before: Best): void;
   /** Nothing can be kept yet. */
   refuse(): void;
+  /** The jelly was only tapped: shows where it can be kept, or how it is cut. */
+  nudge(can: boolean): void;
   /** What hung there burst, and it cost nothing. */
   forgive(): void;
   halt(on: boolean): void;
@@ -69,7 +71,7 @@ const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.
 
 /** `game` is what the jelly is drawn on, and `keep` where pictures stay. */
 export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, keep: Keep, hooks: PageHooks): Page {
-  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.onKeep), photo = new Photo(root, game, half, records, keep, hooks.onPress);
+  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.isFinger, hooks.onKeep), photo = new Photo(root, game, half, records, keep, hooks.onPress);
   const shelf = new Shelf(root, records, (mould) => {
     hooks.onPress();
     photo.view(mould);
@@ -213,6 +215,10 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
     },
     refuse: () => hud.refuse(),
+    nudge(can) {
+      if (can) hud.pot.nudge();
+      else advise(missed("short", help.isNew));
+    },
     forgive: () => hud.forgive(),
     halt(on) {
       root.classList.toggle("halted", on);
