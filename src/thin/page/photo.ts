@@ -71,7 +71,7 @@ export class Photo {
   show(): void {
     if (this.skin === Infinity) return;
     const text = inMillimetres(this.skin);
-    this.number.replaceChildren(tubeLine(text, 0.6, 9), Object.assign(document.createElement("span"), { textContent: "mm" }));
+    this.number.replaceChildren("thinnest", tubeLine(text, 0.6, 9), "mm");
     this.button.setAttribute("aria-label", `Your thinnest skin, ${text} millimetres. Send the picture`);
     this.button.classList.add("shown");
     play(this.button, isCalm() ? [{ opacity: 0 }, { opacity: 1 }] : spring((p) => ({ opacity: Math.min(1, 2 * p), transform: `scale(${0.6 + 0.4 * p}) rotate(${-24 * (1 - p)}deg)` }), 1.3), { duration: 760, delay: 260, fill: "backwards" });

@@ -1,6 +1,7 @@
-import type { GameEvent, Order, Spot } from "../contract";
+import { MM, type GameEvent, type Order, type Spot } from "../contract";
 import type { Records } from "../rules/records";
 import { boxOf } from "../rules/levels";
+import { TUNING } from "../rules/tuning";
 import { Digits } from "./digits";
 import { add } from "./dom";
 import { setLine } from "./letters";
@@ -9,8 +10,8 @@ import { pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./p
 import { Beads } from "./beads";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
-import { drawTubes, skinOf, tubeLine } from "./tubes";
-import { inMillimetres, number, stakes } from "./words";
+import { drawTubes, skinOf, tubeLine, type Tone } from "./tubes";
+import { inMillimetres, number, stakes, type Help, type Say } from "./words";
 
 /** Milliseconds: a gain waits beside its number, and flies to the pot. What was kept takes as long to the score. */
 const READ = 330, FLY = 300;
@@ -39,13 +40,14 @@ export class Hud {
   /** What is on its way to the pot, and the seconds until it is there. */
   private coming: { pot: number; wait: number } | null = null;
   private isBest = false;
-  /** The thinnest skin of the jelly at hand. */
+  /** The thinnest skin of the jelly at hand, and how thin a cut has to be to count. */
   private thinnest = Infinity;
+  private need = 0;
   private hasKept = false;
   /** Seconds for which something else stands below the score. */
   private golden = 0;
 
-  constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, onKeep: () => void) {
+  constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, private readonly help: Help, onKeep: () => void) {
     this.root = add(parent, "hud");
     this.score = new Digits(this.root, "score", "tube", "centre");
     this.best = add(this.root, "best");
@@ -62,9 +64,9 @@ export class Hud {
   }
 
   /** What hangs there from now on, and how much farther out lines are here. */
-  hang({ mould, size }: Order, grip: number): void {
+  hang({ mould, size, swing }: Order, grip: number): void {
     const [wide, high] = boxOf(mould);
-    this.box = { x: (wide * size) / 2, y: (high * size) / 2 };
+    this.box = { x: (wide * size) / 2 + swing, y: (high * size) / 2 };
     this.grip = grip;
   }
 
@@ -75,7 +77,8 @@ export class Hud {
           if (event.phase === "ready") this.reset();
           break;
         case "goal":
-          this.pot.open(event.need, event.times ?? 1);
+          this.need = event.need;
+          this.pot.open(this.help.order(event.need), event.times ?? 1);
           this.thinnest = Infinity;
           this.beads.go(event.number);
           break;
@@ -94,7 +97,7 @@ export class Hud {
           break;
         case "lost":
           // Above it, because everything falls and flies to the sides.
-          if (this.burst) this.say({ text: inMillimetres(event.deep), skin: 0.6, tone: "red", below: "mm too deep" }, this.burst.at, { x: 0, y: -1 });
+          if (this.burst) this.say({ above: "", millimetres: event.deep, below: "into the honey" }, 0.6, "red", this.pixels(this.burst.at), { x: 0, y: -1 });
           this.spill(event.pot);
           break;
         case "kept":
@@ -108,11 +111,15 @@ export class Hud {
     }
   }
 
-  /** Somebody who learns the game has burst one. That is said, and costs nothing. */
+  /** Somebody who learns the game has burst one, which costs nothing. The name of the game has to be gone before one can read. */
   forgive(): void {
     this.tag.leave();
-    // The name has to be gone first.
-    this.shout("Not the honey", 320);
+    this.shout("", "Cut beside the honey,<br>not into it", 320);
+  }
+
+  /** Nothing can be kept yet. */
+  refuse(): void {
+    this.pot.refuse(this.help.order(this.need));
   }
 
   frame(dt: number): void {
@@ -137,23 +144,41 @@ export class Hud {
     return { width: innerWidth, height: innerHeight };
   }
 
-  private say(said: Parameters<Tag["show"]>[0], at: Spot, out: Point): void {
-    const { room, box } = this, half = this.half(), zoom = zoomOf(innerWidth, innerHeight), place = pixelsOf(at, half, room), metre = room.height / (2 * half.y);
-    const jelly: Oval = { ...pixelsOf({ x: 0, y: 0 }, half, room), wide: box.x * metre, high: box.y * metre };
-    this.tag.show(said, place, out, this.area, jelly, zoom);
+  /** Pixels in a metre of the bench. */
+  private get metre(): number {
+    return innerHeight / (2 * this.half().y);
+  }
+  private pixels(at: Spot): Point {
+    return pixelsOf(at, this.half(), this.room);
   }
 
-  private count({ gain, pot, times, skin, word, need }: Extract<GameEvent, { kind: "pot" }>): void {
-    const { shave } = this;
+  /** `from` is the place in the picture that it is about, and `out` the way out of the jelly there. */
+  private say(said: Say, skin: number, tone: Tone, from: Point, out: Point): void {
+    const { metre, box } = this, jelly: Oval = { ...this.pixels({ x: 0, y: 0 }), wide: box.x * metre, high: box.y * metre };
+    this.tag.show(said, skin, tone, from, out, this.area, jelly, zoomOf(innerWidth, innerHeight));
+  }
+
+  private count({ gain, pot, times, skin, word, need = 0 }: Extract<GameEvent, { kind: "pot" }>): void {
+    const { shave, help } = this, said = gain ? help.counts(skin, word) : help.tooThick(skin, need);
+    this.need = need;
     if (shave) {
       const { at, from, to } = shave, dx = to.x - from.x, dy = to.y - from.y, side = Math.sign(from.x * dy - from.y * dx) || 1;
       // Out of the jelly is to the side of the blade on which its middle is not. The page counts downwards.
-      this.say({ text: inMillimetres(skin), skin: skinOf(skin, this.grip), tone: gain ? "honey" : "dull", below: gain ? (word ?? "") : "too thick" }, at, { x: side * dy, y: side * dx });
+      const out = { x: (side * dy) / Math.hypot(dx, dy), y: (side * dx) / Math.hypot(dx, dy) }, thin = this.pixels(at);
+      if (gain) this.say(said, skinOf(skin, this.grip), "honey", thin, out);
+      else {
+        // The hair ends at the cut, and from there an arrow goes to the line.
+        const far = (much: number): Point => ({ x: thin.x + (out.x * much * this.metre) / MM, y: thin.y + (out.y * much * this.metre) / MM });
+        this.say(said, skinOf(skin, this.grip), "dull", far(skin), out);
+        this.tag.point(far(skin), far(need));
+      }
     }
     this.shave = null;
     this.pot.multiply(times, gain === 0);
-    if (need !== undefined) this.pot.nearer(need);
-    if (!gain) return;
+    // The number says already what to do.
+    if (!gain) return this.pot.order(help.order(need), true);
+    // That was done. What is in the pot now comes with the gain.
+    this.pot.order("");
     this.fly(gain, pot);
     this.thinnest = Math.min(this.thinnest, skin);
     // As long as it is true, which is until the jelly is gone.
@@ -166,7 +191,7 @@ export class Hud {
     const { gain: board, tag: { at } } = this, zoom = zoomOf(innerWidth, innerHeight), to = this.write(`+${gain}`, "honey"), all = READ + FLY;
     if (this.coming) this.pot.fill(this.coming.pot);
     // Below the number, or beside it where the jelly or the end of the picture is below.
-    const isAside = at.y < pixelsOf({ x: 0, y: this.box.y }, this.half(), this.room).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 118 : -118;
+    const isAside = at.y < this.pixels({ x: 0, y: this.box.y }).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 118 : -118;
     const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x, y: at.y + 66 * zoom };
     const place = ({ x, y }: Point, size: number) => `translate(${x}px, ${y}px) scale(${size * zoom})`, bend = { x: (from.x + to.x) / 2 + 0.2 * (from.x - to.x), y: Math.min(from.y, to.y) + 0.35 * Math.abs(to.y - from.y) };
     play(board, [
@@ -186,13 +211,14 @@ export class Hud {
     if (!isCalm()) play(this.thread, [{ transform: "translateY(100%) scaleY(0)" }, { transform: "none", offset: 0.45, easing: "ease-out" }, { transform: "scaleY(0)" }], { duration: 460 });
     this.score.roll(score, 0.5);
     if (!isCalm()) play(this.score.root, spring((p) => ({ transform: `scale(${1 + (0.12 + 0.1 * Math.min(1, gain / 2000)) * (1 - p)})` }), 1.8), { duration: 700, delay: 190 });
-    if (peeled) this.shout("Peeled");
+    if (peeled) this.shout("peeled", `Thin all around pays ×${TUNING.prize}`);
   }
 
-  /** A few large words, for what hardly ever happens. */
-  private shout(text: string, delay = 0): void {
-    this.word.replaceChildren(tubeLine(text, 1.4, 8));
-    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }], { duration: 1900, delay });
+  /** For what hardly ever happens: a word in our letters, or none, and below it what it means. */
+  private shout(word: string, text: string, delay = 0): void {
+    this.word.replaceChildren(...(word ? [tubeLine(word, 1.4, 8)] : []));
+    add(this.word, "", "p", text);
+    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.1 }, { opacity: 1, transform: "none", offset: 0.85 }, { opacity: 0, transform: "none" }], { duration: 2300, delay });
   }
 
   /** What was in the pot falls out of it. */

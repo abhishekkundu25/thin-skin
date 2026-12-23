@@ -37,9 +37,9 @@ const GAP = 14, TURN = Math.PI / 15;
 
 /**
  * Where a number stands that belongs to a thin place: straight out from there, and if there is no room, further around the
- * jelly, rather up than down, because a hand is below. It never lies over the jelly if that can be had.
+ * jelly, rather up than down, because a hand is below. `isFree` is false when it lies over the jelly everywhere.
  */
-export function standOf(out: Point, { width, height }: Size, area: Area, jelly: Oval): Point {
+export function standOf(out: Point, { width, height }: Size, area: Area, jelly: Oval): Point & { readonly isFree: boolean } {
   const [w, h] = [width / 2, height / 2], first = Math.atan2(out.y, out.x), up = out.x < 0 ? 1 : -1;
   const inside = (at: number, low: number, high: number) => Math.min(Math.max(low, high), Math.max(low, at));
   let best: Point = { x: jelly.x, y: area.top + h }, freest = -Infinity;
@@ -49,8 +49,22 @@ export function standOf(out: Point, { width, height }: Size, area: Area, jelly: 
     const at = { x: inside(jelly.x + x * far, area.left + w, area.right - w), y: inside(jelly.y + y * far, area.top + h, area.bottom - h) };
     // The point of the box that is nearest to the middle of the jelly.
     const dx = Math.max(0, Math.abs(at.x - jelly.x) - w), dy = Math.max(0, Math.abs(at.y - jelly.y) - h), free = Math.hypot(dx / jelly.wide, dy / jelly.high);
-    if (free >= 1) return at;
+    if (free >= 1) return { ...at, isFree: true };
     if (free > freest) [best, freest] = [at, free];
   }
-  return best;
+  return { ...best, isFree: false };
+}
+
+/** How much smaller something may become when there is no room for it. */
+const SMALLER = [1, 0.88, 0.76] as const;
+
+/** The same, and as small as it has to be to stand beside the jelly. */
+export function fitted(out: Point, { width, height }: Size, area: Area, jelly: Oval): Point & { readonly scale: number } {
+  let place: Point & { readonly scale: number } = { x: 0, y: 0, scale: 1 };
+  for (const scale of SMALLER) {
+    const { x, y, isFree } = standOf(out, { width: scale * width, height: scale * height }, area, jelly);
+    place = { x, y, scale };
+    if (isFree) break;
+  }
+  return place;
 }

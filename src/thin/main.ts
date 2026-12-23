@@ -44,6 +44,7 @@ const flow = new Flow({
   next: () => begin("ready"),
 });
 const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, settings, () => bench.half, rules.records, {
+  isFinger: () => isFinger,
   onKeep: keepIt,
   onPause: () => halt(true),
   onResume: () => halt(false),
@@ -73,7 +74,18 @@ function keepIt(): void {
   if (flow.scene !== "play") return;
   if (rules.can) return rules.keep();
   page.refuse();
+  shines = SHINES;
   sound.button(false);
+}
+
+/** Seconds for which the dashed line shines when somebody has to look at it, and those that are left. */
+const SHINES = 1.5;
+let shines = 0;
+/** Two beats, much brighter than it is otherwise. */
+function shineOn(real: number): void {
+  if (shines <= 0) return;
+  shines -= real;
+  stage.overlay.goal = 1.3 + 1.5 * Math.sin(2 * Math.PI * (shines / SHINES)) ** 2;
 }
 
 function halt(on: boolean): void {
@@ -125,12 +137,14 @@ function advance(real: number, gap = real): void {
     } else if (event.kind === "burst" && rules.learns) {
       page.show("burst");
       page.forgive();
-    } else if (event.kind === "kept") {
+    } else if (event.kind === "pot" && event.gain === 0) shines = SHINES;
+    else if (event.kind === "kept") {
       // A peeled one still hangs there, and nobody may burst it any more.
       stand.sharpen(false);
     }
   }
   picture.hear(events, real);
+  shineOn(real);
   stand.draw(real, gap);
   page.look(real);
   sound.hear(events, real);

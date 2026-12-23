@@ -94,7 +94,7 @@ describe("a cut", () => {
   });
 
   it("says a name when it is hardly there any more", () => {
-    expect([1.2, 0.7, 0.3, 0.15, 0.02].map((skin) => table().cut(skin).word)).toEqual([null, "Petal", "Silk", "Breath", "Ghost"]);
+    expect([1.2, 0.7, 0.3, 0.15, 0.02].map((skin) => table().cut(skin).word)).toEqual([null, "thin as a petal", "thin as silk", "thin as breath", "thin as a ghost"]);
   });
 
   it("of a jelly that is gone already means nothing", () => {

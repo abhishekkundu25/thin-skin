@@ -47,10 +47,10 @@ export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = 1.1;
 /** How fast time runs in a burst: nearly not at first, for so many real seconds, and then as slowly as thick honey. */
 export const BURST = { held: 0.14, seconds: 0.3, then: 0.26 } as const;
 
-/** Names for a skin, from this many millimetres down. Each is half as thick as the one before. */
+/** What a skin is called, from this many millimetres down. Each is half as thick as the one before. */
 export const NAMES = [
-  { below: 0.1, name: "Ghost" },
-  { below: 0.2, name: "Breath" },
-  { below: 0.4, name: "Silk" },
-  { below: 0.8, name: "Petal" },
+  { below: 0.1, name: "thin as a ghost" },
+  { below: 0.2, name: "thin as breath" },
+  { below: 0.4, name: "thin as silk" },
+  { below: 0.8, name: "thin as a petal" },
 ] as const;

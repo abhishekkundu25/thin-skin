@@ -1,4 +1,7 @@
-/** What the page says, without a page. */
+/**
+ * Everything that the page says about a cut or a run, without a page. Each text says what to do next, or how much was missing,
+ * and none only judges. See docs/page.md for the list of all of them.
+ */
 import type { Best, Tally } from "../rules/records.ts";
 
 /** Tenths of a millimetre, and hundredths where it gets exciting. Nothing that is there is told as nothing. */
@@ -6,16 +9,21 @@ export const inMillimetres = (skin: number): string => (skin < 0.995 ? Math.max(
 
 export const number = (value: number): string => Math.round(value).toLocaleString("en").replaceAll(",", "\u2009");
 
+/** The number at a thin place: what stands above it, how many millimetres it says, and what stands below. */
+export interface Say {
+  readonly above: string;
+  readonly millimetres: number;
+  readonly below: string;
+}
+
+/** Millimetres. There is hardly more jelly than this over the honey anywhere but in a corner, so any slice will do. */
+const THICK = 9;
+/** Runs after which one knows the game, and after how many times in a row the same thing counts as not understood. */
+const KNOWS = 3, AGAIN = 2;
+/** So often a newcomer is told what a good cut is for. */
+const TOLD = 2;
 /** The part of the record from which one wants to know how much was missing. */
 const CLOSE = 0.5;
-
-/** How far a run was from the best one, which it had to beat. */
-export function verdict({ score, lost }: Pick<Tally, "score" | "lost">, { score: best }: Pick<Best, "score">): { readonly text: string; readonly isBest: boolean } {
-  if (score > best) return { text: best ? "New best" : "", isBest: best > 0 };
-  if (score + lost > best) return { text: "A new best was in the pot", isBest: false };
-  if (score === best) return { text: best ? "Exactly your best" : "", isBest: false };
-  return { text: score >= CLOSE * best ? `${number(best - score)} short of your best` : `Best ${number(best)}`, isBest: false };
-}
 
 /** What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. */
 export function stakes({ score, pot, skin }: { readonly score: number; readonly pot: number; readonly skin: number }, best: Best): string | null {
@@ -23,5 +31,60 @@ export function stakes({ score, pot, skin }: { readonly score: number; readonly 
   return best.skin !== null && skin < best.skin ? "your thinnest if you keep it" : null;
 }
 
-/** What went wrong, and what it cost. */
-export const fate = ({ deep, lost }: Pick<Tally, "deep" | "lost">): readonly string[] => [`${inMillimetres(deep)} mm too deep`, ...(lost ? [`${number(lost)} spilled`] : [])];
+/** How far a run was from the best one, which it had to beat. */
+export function verdict({ score, lost }: Pick<Tally, "score" | "lost">, { score: best }: Pick<Best, "score">): { readonly text: string; readonly isBest: boolean } {
+  if (score > best) return { text: best ? "New best" : "", isBest: best > 0 };
+  if (score + lost > best) return { text: "A new best was in the pot", isBest: false };
+  if (score === best) return { text: best ? "Exactly your best" : "", isBest: false };
+  return { text: score >= CLOSE * best ? `${number(best - score)} short of your best` : `Your best is ${number(best)}`, isBest: false };
+}
+
+/**
+ * How much is explained. Somebody new reads whole sentences. Later a word is enough, and when the same thing goes wrong again
+ * the sentences come back.
+ */
+export class Help {
+  private thick = 0;
+  private good = 0;
+  /** Runs in a row at the end of which more was spilled than kept. */
+  private spilled = 0;
+
+  /** `runs` is how many were played to the end so far. */
+  constructor(private readonly runs: () => number) {}
+
+  get isNew(): boolean {
+    return this.runs() < KNOWS;
+  }
+  private get isStuck(): boolean {
+    return this.isNew || this.thick >= AGAIN;
+  }
+
+  /** After a cut that counts. `word` is what the rules call its skin. */
+  counts(skin: number, word: string | null): Say {
+    this.thick = 0;
+    this.good++;
+    return { above: "", millimetres: skin, below: word ?? (this.isNew && this.good <= TOLD ? "thinner pays more" : "") };
+  }
+
+  /** After one outside of the line: how much nearer to the honey it has to be. */
+  tooThick(skin: number, need: number): Say {
+    this.thick++;
+    return { above: "cut", millimetres: skin - need, below: this.isStuck ? "closer to the honey" : "closer" };
+  }
+
+  /** What to do as long as nothing can be kept. */
+  order(need: number): string {
+    return need > THICK ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
+  }
+
+  /** After a run: how to do it better, and what it cost. */
+  end({ deep, lost, score }: Pick<Tally, "deep" | "lost" | "score">): readonly string[] {
+    this.thick = 0;
+    this.spilled = lost > score ? this.spilled + 1 : 0;
+    const isLong = this.isNew || this.spilled >= AGAIN;
+    return [
+      this.isNew ? `Next time ${inMillimetres(deep)} mm farther from the honey` : `${inMillimetres(deep)} mm farther out next time`,
+      ...(lost ? [isLong ? `Keep would have saved ${number(lost)} points` : `${number(lost)} points spilled`] : []),
+    ];
+  }
+}

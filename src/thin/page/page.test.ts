@@ -5,9 +5,9 @@ import { lengthOf, standOf as stripOf } from "./digits.ts";
 import { Flow, TIMES } from "./flow.ts";
 import { setLine } from "./letters.ts";
 import { Pulse } from "./phone.ts";
-import { pixelsOf, shapeOf, standOf, zoomOf } from "./places.ts";
+import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
-import { fate, inMillimetres, stakes, verdict } from "./words.ts";
+import { Help, inMillimetres, stakes, verdict } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -55,9 +55,35 @@ test("the end says how far from the best it was, how deep, and what was spilled"
   expect(says(900, 900).text).toBe("Exactly your best");
   expect(says(900, 1200, 300).text).toBe("300 short of your best");
   expect(says(900, 1200, 301).text).toBe("A new best was in the pot");
-  expect(says(100, 12000).text).toBe("Best 12\u2009000");
-  expect(fate({ deep: 0.42, lost: 1640 })).toEqual(["0.42 mm too deep", "1\u2009640 spilled"]);
-  expect(fate({ deep: 0.42, lost: 0 })).toEqual(["0.42 mm too deep"]);
+  expect(says(100, 12000).text).toBe("Your best is 12\u2009000");
+
+});
+
+test("every text says what to do, in a sentence for who is new, and in a word for who knows", () => {
+  let runs = 0;
+  const help = new Help(() => runs), says = ({ above, millimetres, below }: { above: string; millimetres: number; below: string }) => [above, inMillimetres(millimetres), "mm", below].filter(Boolean).join(" ");
+  expect(help.order(40)).toBe("Cut off a slice");
+  expect(help.order(4.4)).toBe("Cut inside the dashed line");
+  expect(says(help.counts(3.3, null))).toBe("3.3 mm thinner pays more");
+  expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer to the honey");
+  expect(help.end({ deep: 0.42, lost: 640, score: 100 })).toEqual(["Next time 0.42 mm farther from the honey", "Keep would have saved 640 points"]);
+  runs = 10;
+  expect(says(help.counts(3.3, null))).toBe("3.3 mm");
+  expect(says(help.counts(0.3, "thin as silk"))).toBe("0.30 mm thin as silk");
+  expect(help.order(4.4)).toBe("Cut inside the line");
+  expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer");
+  expect(help.end({ deep: 0.42, lost: 640, score: 1000 })).toEqual(["0.42 mm farther out next time", "640 points spilled"]);
+  expect(help.end({ deep: 0.42, lost: 0, score: 1000 })).toEqual(["0.42 mm farther out next time"]);
+});
+
+test("help comes back when somebody fails at the same thing twice, and goes again", () => {
+  const help = new Help(() => 10), below = () => help.tooThick(5, 4).below;
+  expect([below(), below(), help.order(4)]).toEqual(["closer", "closer to the honey", "Cut inside the dashed line"]);
+  help.counts(2, null);
+  expect([help.order(4), below()]).toEqual(["Cut inside the line", "closer"]);
+  // Twice more was spilled than kept.
+  const end = (lost: number, score: number) => help.end({ deep: 1, lost, score })[1];
+  expect([end(500, 100), end(500, 100), end(50, 900), end(500, 100)]).toEqual(["500 points spilled", "Keep would have saved 500 points", "50 points spilled", "500 points spilled"]);
 });
 
 test("a record that is within reach is told once it would fall, and never to a newcomer", () => {
@@ -73,11 +99,13 @@ test("a record that is within reach is told once it would fall, and never to a n
 test("the number stands in the picture and beside the jelly, wherever the cut was", () => {
   for (const [width, height] of [[390, 844], [844, 390], [1280, 800], [768, 1024], [2200, 1100], [360, 640]] as const) {
     const y = 18 * Math.max(Math.tan((14 * Math.PI) / 180), (0.225 * height) / width), half = { x: (y * width) / height, y }, zoom = zoomOf(width, height), metre = height / (2 * half.y);
-    const area = { left: 10, right: width - 10, top: 70 * zoom, bottom: height - 104 * zoom };
+    // As `Hud.fit` finds it: between the score and the pot, which stand beside the jelly on a phone held sideways.
+    const isLow = shapeOf(width, height) === "low", area = { left: 10, right: width - 10, top: isLow ? 6 : 16 + 90 * zoom, bottom: height - (isLow ? 6 : 20 + 78 * zoom) };
     for (const mould of ["dome", "cube", "bear", "bunny", "wheel"] as const) {
       const size = sizeOf(mould, half), [wide, high] = boxOf(mould), jelly = { ...pixelsOf({ x: 0, y: 0 }, half, { width, height }), wide: (wide * size * metre) / 2, high: (high * size * metre) / 2 };
       for (let a = 0; a < 6.3; a += 0.4) {
-        const box = { width: 120 * zoom, height: 100 * zoom }, at = standOf({ x: Math.cos(a), y: Math.sin(a) }, box, area, jelly);
+        // "cut 1.3 mm closer to the honey", in three lines.
+        const full = { width: 165 * zoom, height: 121 * zoom }, at = fitted({ x: Math.cos(a), y: Math.sin(a) }, full, area, jelly), box = { width: at.scale * full.width, height: at.scale * full.height };
         expect(at.x - box.width / 2).toBeGreaterThanOrEqual(area.left - 1e-6);
         expect(at.x + box.width / 2).toBeLessThanOrEqual(area.right + 1e-6);
         expect(at.y - box.height / 2).toBeGreaterThanOrEqual(area.top - 1e-6);

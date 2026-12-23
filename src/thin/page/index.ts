@@ -10,7 +10,7 @@ import { Photo } from "./photo";
 import { pixelsOf, shapeOf, zoomOf } from "./places";
 import type { Settings } from "./settings";
 import { tubeLine } from "./tubes";
-import { fate, inMillimetres, number, verdict } from "./words";
+import { Help, inMillimetres, number, verdict } from "./words";
 import "./page.css";
 
 /** Change it here, in index.html and in public/manifest.webmanifest. How thick the skin of each word is says what it says. */
@@ -19,6 +19,8 @@ const NAME = [["thin", 0.8, 8], ["skin", 13, 8]] as const;
 const HINTS = { title: 1, again: 3 } as const;
 
 export interface PageHooks {
+  /** Whether it is a finger that cuts, and not a mouse. */
+  isFinger(): boolean;
   onKeep(): void;
   onPause(): void;
   onResume(): void;
@@ -59,13 +61,13 @@ const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.
 
 /** `game` is what the jelly is drawn on. */
 export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, hooks: PageHooks): Page {
-  const hud = new Hud(root, half, records, hooks.onKeep), photo = new Photo(root, game, half, hooks.onPress);
+  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.onKeep), photo = new Photo(root, game, half, hooks.onPress);
 
   const title = add(root, "title", "h1");
   title.setAttribute("aria-label", NAME.map(([word]) => word).join(" "));
   for (const [word, skin, core] of NAME) title.append(tubeLine(word, skin, core));
   const letters = [...title.querySelectorAll<HTMLElement>(".tubes > span")];
-  const kept = add(root, "kept", "p");
+  const goal = add(root, "goal", "p", "Shave off jelly, spare the honey"), kept = add(root, "kept", "p"), next = add(root, "next", "p");
 
   const end = add(root, "end"), total = new Digits(end, "total", "tube", "centre"), judged = add(end, "judged", "p"), lost = add(end, "lost", "p");
   const hint = add(root, "hint", "div", "<span><i></i></span><b></b>"), [light, hinted] = [...hint.children] as [HTMLElement, HTMLElement];
@@ -101,7 +103,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     const room = { width: innerWidth, height: innerHeight }, a = pixelsOf(from, half(), room), b = pixelsOf(to, half(), room);
     hint.style.setProperty("--long", `${Math.hypot(b.x - a.x, b.y - a.y)}px`);
     light.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
-    hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 26}px) translateX(-50%)`;
+    hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 42 * zoomOf(innerWidth, innerHeight)}px) translateX(-50%)`;
   }
 
   return {
@@ -129,9 +131,11 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       root.dataset.showing = now;
       button.setAttribute("aria-label", isWaiting() ? "Settings" : "Pause");
       hint.classList.remove("shown");
-      const isNew = records.runs === 0;
+      const { isNew } = help, isFirst = records.runs === 0;
       waits = now === "title" || (now === "ready" && isNew) ? HINTS.title : now === "ready" ? HINTS.again : Infinity;
-      hinted.textContent = now === "title" || isNew ? "Swipe" : "";
+      // On the title the light alone is enough for who has played.
+      hinted.textContent = isFirst || (isNew && now === "title") ? (hooks.isFinger() ? "Swipe off a slice" : "Press and drag to cut off a slice") : now === "title" ? "" : "Cut it to play again";
+      goal.hidden = !isNew;
       if (now === "play") {
         root.classList.remove("told");
         photo.hide();
@@ -146,12 +150,13 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     },
     hang: (order, grip) => hud.hang(order, grip),
     tell(tally, before) {
-      const { text, isBest } = verdict(tally, before), told = fate(tally);
+      const { text, isBest } = verdict(tally, before), told = help.end(tally);
       total.set(0);
       total.roll(tally.score, 0.7);
       judged.textContent = text;
       judged.classList.toggle("gold", isBest);
       lost.innerHTML = told.map((one) => `<span>${one}</span>`).join("");
+      next.textContent = help.isNew ? `${hooks.isFinger() ? "Touch" : "Click"} to go on` : "";
       says.textContent = [`${tally.score} points`, text, ...told].filter(Boolean).join(". ");
       root.classList.add("told");
       photo.show();
@@ -161,7 +166,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       [from, to] = [a, b];
       aim();
     },
-    refuse: () => hud.pot.refuse(),
+    refuse: () => hud.refuse(),
     forgive: () => hud.forgive(),
     halt(on) {
       root.classList.toggle("halted", on);
