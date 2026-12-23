@@ -94,6 +94,8 @@ export class Keeper {
         return liquids.divide(order.id, order.portions.map(portionOf));
       case "burst":
         return liquids.burst(order.id, order.share, order.force);
+      case "push":
+        return liquids.push(order.at, order.way, order.reach);
       case "remove":
         return liquids.remove(order.id);
       case "step":

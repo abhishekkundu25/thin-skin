@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { BodyState, MouldId } from "../core/types";
+import type { BodyState, MouldId, Vec3 } from "../core/types";
 import { Liquids, placeOf, poseOf, reachOf, type Body, type Figure, type Held, type LiquidShot, type Place, type Portion } from ".";
 import { levelAir } from "./air";
 import type { Grid } from "./inside";
@@ -223,6 +223,11 @@ export class RemoteLiquids extends Liquids {
     this.leave();
     if (this.away) this.tell({ kind: "burst", id, share, force }, () => super.burst(id, share, force));
     else super.burst(id, share, force);
+  }
+
+  override push(at: Vec3, way: Vec3, reach: number): void {
+    if (this.away) this.tell({ kind: "push", at, way, reach }, () => super.push(at, way, reach));
+    else super.push(at, way, reach);
   }
 
   override step(dt: number, bodies: Iterable<Body>, gravity: number): void {

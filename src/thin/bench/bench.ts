@@ -3,7 +3,7 @@ import { Flight, middleOf, type Flyer, type Launch } from "../../arena/flight";
 import { SurfaceKind, type BodyShape, type CutPlane, type CutResult, type DeformedSurface, type MouldId, type Vec3 } from "../../core/types";
 import { cutBody, deformSurface } from "../../geometry";
 import { GAP, HEAVY, type Level } from "../../liquid/loose";
-import { pointsIn, poseOf, sidesOf, SPECK, toWorld, type Pose, type Side } from "../../liquid/pocket";
+import { pointsIn, poseOf, sidesOf, SPECK, toRest, toWorld, type Pose, type Side } from "../../liquid/pocket";
 import { RemoteLiquids } from "../../liquid/remote";
 import { stiffnessOf, type Stiffness } from "../../physics/material";
 import type { Stage } from "../../render/stage";
@@ -15,7 +15,9 @@ import { clearanceOf, honeyOf, Lodging, nearestOf, type Honey, type Vec } from "
 import { interiorOf, type Interior } from "./interior";
 import { shapeOf } from "./moulds";
 import { nearness, Outline } from "./outline";
+import type { Part, Piece } from "./piece";
 import { Thread } from "./thread";
+import { Wreck } from "./wreck";
 
 /** What the bench shows itself on. */
 export type Scene = Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids"> & {
@@ -39,18 +41,6 @@ const TAP = 0.5;
 const NUDGES = [0, 0.02, -0.02, 0.05, 0.1, -0.05, 0.2] as const;
 /** So far beyond the side of the picture something is gone. */
 const BEYOND = 0.4;
-
-/** The jelly, or a part of one. */
-interface Piece {
-  readonly state: Flyer;
-  readonly surface: DeformedSurface;
-  readonly order: Order;
-  /** Of the whole jelly. */
-  readonly share: number;
-  readonly sides: readonly Side[];
-  /** Seconds until it has shrunk to nothing, if it has to go. */
-  fades: number;
-}
 
 /** The one that hangs there and can be cut. */
 interface Jelly {
@@ -90,8 +80,7 @@ export class JellyBench implements Bench {
   readonly pieces = new Map<number, Piece>();
   private jelly: Jelly | null = null;
   private leaving: Leaving[] = [];
-  /** What is left of a jelly that has burst, on its thread. */
-  private wreck: { readonly piece: Piece; readonly thread: Thread } | null = null;
+  private wreck: Wreck | null = null;
   private events: GameEvent[] = [];
   private pace = 1;
   /** Where the pace goes to, and how much it changes in a real second. */
@@ -269,12 +258,7 @@ export class JellyBench implements Bench {
       thread.step(dt);
       thread.lead(flight, state, jelly.pose, dt);
     }
-    if (wreck) {
-      const { thread, piece: { state } } = wreck;
-      state.fall = 0.35 * fall;
-      thread.step(dt);
-      thread.lead(flight, state, poseOf(state), dt, 0.3);
-    }
+    wreck?.step(dt, fall);
     for (const one of this.leaving) this.whisk(one, dt);
     const steps = Math.max(1, Math.ceil(dt / feel.STEP - 1e-6));
     flight.step(steps, dt / steps, this.stiffness);
@@ -329,13 +313,13 @@ export class JellyBench implements Bench {
     const piece: Piece = { state, surface: surfaceFor(shape), order, share: 1, sides: [], fades: Infinity };
     const skins = honey.walls.map((wall) => wall * size);
     this.jelly = { order, thread, honey, piece, pose: poseOf(state), lodging: new Lodging(shape), skins, thinnest: Math.min(...skins), age: 0, isReady: false };
-    this.divide(honey, size);
+    this.grade(honey, size);
     this.liquids.fill(state, mould, order.liquid);
     this.show(piece);
   }
 
   /** Chooses how large the particles are, so that the honey in this jelly is always as many of them. */
-  private divide({ mould }: Honey, size: number): void {
+  private grade({ mould }: Honey, size: number): void {
     const { liquids, coarse } = this, volume = (pointsIn(mould).length / 3) * SPECK * size ** 3;
     const scale = Math.cbrt(volume / (HEAVY * (coarse ? COARSE : FINE))) / GAP;
     const level: Level = { scale, pace: 2.1, most: coarse ? MOST.coarse : MOST.fine, thin: feel.THIN };
@@ -390,7 +374,7 @@ export class JellyBench implements Bench {
     this.flight.remove(id);
     this.scene.removeBody(id);
     this.pieces.delete(id);
-    if (this.wreck?.piece === piece) this.wreck = null;
+    if (this.wreck?.body === piece) this.wreck = null;
     if (left < 0) return;
     const [{ isKept }] = this.leaving.splice(left, 1) as [Leaving];
     if (isKept) this.events.push({ kind: "gone", time: this.time, id: order.id });
@@ -412,7 +396,7 @@ export class JellyBench implements Bench {
     const normal = a.clone().sub(eye).cross(new THREE.Vector3(to.x, to.y, 0).sub(eye)).normalize();
     const plane: CutPlane = { origin: [a.x, a.y, 0], normal: normal.toArray() as unknown as Vec3, roughness: 0, seed: 1 };
     const { low, lowAt, high, highAt, all } = clearanceOf(jelly.honey, jelly.lodging, jelly.piece.state, { normal: plane.normal as [number, number, number], far: normal.dot(a) });
-    if (low < 0 && high > 0) return this.burst(jelly, line, plane, high < -low ? { deep: high, at: highAt } : { deep: -low, at: lowAt });
+    if (low < 0 && high > 0) return this.burst(jelly, line, plane, { wide: high - low, ...(high < -low ? { deep: high, at: highAt } : { deep: -low, at: lowAt }) });
     const { piece } = jelly, side = low >= 0 ? 1 : -1, wobble = this.flight.wobbleOf(piece.state), made = this.part(jelly, line, plane, side, Math.min(Math.abs(low), Math.abs(high)));
     if (!made) return;
     const { skin, at, before } = this.skinUnder(jelly, piece, made.plane, side, { far: Math.min(Math.abs(low), Math.abs(high)) + made.moved, at: side > 0 ? lowAt : highAt });
@@ -470,13 +454,7 @@ export class JellyBench implements Bench {
     });
     const own = holds.indexOf(Math.max(...holds)), sides = sidesOf(whole, plane, states.map(poseOf));
     this.liquids.pass(state.id, states[own]!, sides[own]!);
-    this.scene.removeBody(state.id);
-    this.pieces.delete(state.id);
-    const made = states.map((part, i): Piece => {
-      const one: Piece = { state: part, surface: surfaceFor(part.shape), order: piece.order, share: (piece.share * part.shape.volume) / state.shape.volume, sides: [...piece.sides, sides[i]!], fades: Infinity };
-      this.show(one);
-      return one;
-    });
+    const made = this.replace(piece, states, sides);
     const kept = made[own]!;
     jelly.piece = kept;
     jelly.pose = poseOf(kept.state);
@@ -489,8 +467,8 @@ export class JellyBench implements Bench {
   }
 
   /** A slice flies off, along with the blade and into the dark. */
-  private fling({ state }: Piece, { from, to, speed }: Line, { normal: [nx, ny, nz] }: CutPlane, side: number): void {
-    const { away, along, back, lift, tumble } = feel.SLICE, [mx, my, mz] = state.middle, long = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  private fling({ state }: Piece, { from, to, speed }: Line, { normal: [nx, ny, nz] }: CutPlane, side: number, more = 0): void {
+    const { along, back, lift, tumble } = feel.SLICE, away = feel.SLICE.away + more, [mx, my, mz] = state.middle, long = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const drag = (along * speed) / long, dx = drag * (to.x - from.x), dy = drag * (to.y - from.y);
     // It turns over the edge of the cut, away from the jelly.
     const tx = side * tumble * ny, ty = -side * tumble * nx;
@@ -512,29 +490,43 @@ export class JellyBench implements Bench {
     });
   }
 
-  /** The honey was hit, and comes out of both sides. */
-  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, at }: { readonly deep: number; readonly at: Vec }): void {
-    const { piece, thread, order: { id, liquid, flavour }, thinnest } = jelly, { state } = piece, { from, to, speed } = line;
+  /** The honey was hit, and comes out of both sides. `at` is where it reaches farthest beyond the plane. */
+  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, wide, at }: { readonly deep: number; readonly wide: number; readonly at: Vec }): void {
+    const { piece, thread, order: { id, liquid, flavour }, thinnest, pose } = jelly, { from, to, speed } = line;
     this.hasCut = true;
     this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, thinnest: thinnest * MM, liquid, flavour });
     this.jelly = this.look_ = null;
-    const result = cutBody(state, plane), whole = poseOf(state), states = result && this.flight.split(state.id, result);
-    if (!result || !states) {
-      this.wreck = { piece, thread };
-      return this.liquids.burst(state.id, 1, 2);
-    }
+    const parts = this.split(piece, plane), point = toRest(pose, ...at);
+    if (!parts) return this.liquids.burst(piece.state.id, 1, 2);
+    const main = parts.reduce((a, b) => (a.piece.share > b.piece.share ? a : b));
+    for (const { piece: one, side } of parts) if (one !== main.piece) this.fling(one, line, plane, side, feel.BURST.lid);
+    this.wreck = new Wreck(this.hands, main.piece, thread, { at: point, face: main.piece.sides.at(-1)!, deep: feel.BURST.deeper * wide - deep, wide: 0.5 * wide });
+  }
+
+  private readonly hands = {
+    flight: this.flight,
+    split: (piece: Piece, plane: CutPlane) => this.split(piece, plane),
+    push: (at: Vec, way: Vec, reach: number) => this.liquids.push(at, way, reach),
+  };
+
+  /** Cuts a piece and its honey along a plane. Returns null when nothing was cut. */
+  private split(piece: Piece, plane: CutPlane): Part[] | null {
+    const { state } = piece, result = cutBody(state, plane), whole = poseOf(state), states = result && result.pieces.length > 1 ? this.flight.split(state.id, result) : null;
+    if (!result || !states) return null;
     const sides = sidesOf(whole, plane, states.map(poseOf));
     this.liquids.split(state.id, whole, states, sides);
-    this.scene.removeBody(state.id);
-    this.pieces.delete(state.id);
-    const made = states.map((part, i): Piece => {
-      const one: Piece = { state: part, surface: surfaceFor(part.shape), order: piece.order, share: (piece.share * part.shape.volume) / state.shape.volume, sides: [...piece.sides, sides[i]!], fades: Infinity };
+    return this.replace(piece, states, sides).map((one, i) => ({ piece: one, side: result.pieces[i]!.side }));
+  }
+
+  /** Puts the parts of a piece in its place. */
+  private replace({ state: { id, shape }, order, share, sides: before }: Piece, states: readonly Flyer[], sides: readonly Side[]): Piece[] {
+    this.scene.removeBody(id);
+    this.pieces.delete(id);
+    return states.map((state, i) => {
+      const one: Piece = { state, surface: surfaceFor(state.shape), order, share: (share * state.shape.volume) / shape.volume, sides: [...before, sides[i]!], fades: Infinity };
       this.show(one);
       return one;
     });
-    const main = made.reduce((a, b) => (a.share > b.share ? a : b));
-    made.forEach((one, i) => one !== main && this.fling(one, line, plane, result.pieces[i]!.side));
-    this.wreck = { piece: main, thread };
   }
 
   /** Too many slices only hide the jelly. */
@@ -552,7 +544,7 @@ export class JellyBench implements Bench {
   }
 
   private gush(at: Spot, strength: number): void {
-    const liquid = this.wreck?.piece.order.liquid;
+    const liquid = this.wreck?.body.order.liquid;
     if (liquid) this.events.push({ kind: "gush", time: this.time, at, liquid, strength });
   }
 }

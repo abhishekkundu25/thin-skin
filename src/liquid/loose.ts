@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { MouldId } from "../core/types";
+import type { MouldId, Vec3 } from "../core/types";
 import { CORES } from "../geometry/core";
 import { MOULD_FIELDS } from "../geometry/fields";
 import { MODULE } from "../wasm/loose";
@@ -473,6 +473,19 @@ export class Loose {
         for (let x = 0; x < nx; x++) grid[c++] = STEPS * Math.max(-1, Math.min(1, field(from[0]! + CELL * x, from[1]! + CELL * y, from[2]! + CELL * z) / scale));
     this.moulds.set(id, number);
     return number;
+  }
+
+  /** Makes all that is nearer than `reach` to a place faster by `way`, less the farther away it is. */
+  push([x, y, z]: Vec3, [vx, vy, vz]: Vec3, reach: number): void {
+    const { place, speed, count, now: { scale, pace } } = this, fast = pace / scale;
+    for (let i = 0; i < 3 * count; i += 3) {
+      const near = 1 - ((place[i]! - x) ** 2 + (place[i + 1]! - y) ** 2 + (place[i + 2]! - z) ** 2) / reach ** 2;
+      if (near <= 0) continue;
+      const much = fast * near * near;
+      speed[i]! += much * vx;
+      speed[i + 1]! += much * vy;
+      speed[i + 2]! += much * vz;
+    }
   }
 
   /** Gives up the lowest particles until there is room for so many. */

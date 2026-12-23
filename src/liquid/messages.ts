@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MouldId } from "../core/types";
+import type { MouldId, Vec3 } from "../core/types";
 import type { Portion, Sky } from ".";
 import { copyAir, type Air } from "./air";
 import { FINEST, type Level } from "./loose";
@@ -33,6 +33,7 @@ export type Order =
   | { readonly kind: "pour"; readonly place: Places; readonly mould: MouldId; readonly liquid: string; readonly size: number }
   | { readonly kind: "divide"; readonly id: number; readonly portions: readonly Portion[] }
   | { readonly kind: "burst"; readonly id: number; readonly share: number; readonly force: number }
+  | { readonly kind: "push"; readonly at: Vec3; readonly way: Vec3; readonly reach: number }
   | { readonly kind: "remove"; readonly id: number }
   | {
       readonly kind: "step";

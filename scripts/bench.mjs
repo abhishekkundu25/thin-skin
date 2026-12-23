@@ -47,15 +47,16 @@ try {
   mkdirSync(out, { recursive: true });
   const events = [], taken = [];
   for (let frame = 0; frame < frames; frame++) {
-    const now = at(frame) ?? {};
-    events.push(...(await page.evaluate(([{ commands = [], strokes = [], dt = 1 / 60 }]) => new Promise((done) => requestAnimationFrame(() => {
+    const { run, ...now } = at(frame) ?? {};
+    events.push(...(await page.evaluate(([{ commands = [], strokes = [], dt = 1 / 60 }, run]) => new Promise((done) => requestAnimationFrame(() => {
       const { page } = window;
+      if (run) new Function("page", `(${run})(page)`)(page);
       for (const command of commands) page.bench.do(command);
       for (const [phase, spot] of strokes) page.stroke(phase, spot);
       const events = page.step(dt);
       page.draw(dt);
       setTimeout(() => done([...events]), 4);
-    })), [now])).map((event) => ({ frame, ...event })));
+    })), [now, run?.toString()])).map((event) => ({ frame, ...event })));
     if (!shots.has(frame)) continue;
     if (sheet) taken.push([frame, await page.screenshot({ type: "jpeg", quality: 90, scale: "css" })]);
     else await page.screenshot({ path: join(out, `${String(frame).padStart(4, "0")}.png`) });

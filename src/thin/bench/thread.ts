@@ -20,6 +20,8 @@ export class Thread {
   private readonly lean: THREE.Quaternion;
   private readonly wanted = new THREE.Quaternion();
   private clock = 0;
+  /** A turn from one way round to another, that takes the place of the turning around. */
+  private turning: { readonly from: THREE.Quaternion; readonly to: THREE.Quaternion; readonly over: number; readonly axis: THREE.Vector3; age: number } | null = null;
 
   /** `point` is the one that it leads, in the jelly at rest. */
   constructor(private readonly order: Pick<Order, "turn" | "lean" | "swing" | "beat">, readonly point: THREE.Vector3, angle: number, rate: number) {
@@ -30,13 +32,35 @@ export class Thread {
 
   /** The way round in which it is to be now. */
   get turn(): THREE.Quaternion {
+    const { turning } = this;
+    if (turning) return this.wanted.slerpQuaternions(turning.from, turning.to, eased(turning.age / turning.over));
     return this.wanted.setFromAxisAngle(UP, this.angle).premultiply(this.lean);
+  }
+
+  /** How fast that turns, in radians in a second around each axis. */
+  private get spin(): THREE.Vector3 {
+    const { turning } = this;
+    if (!turning) return UP.clone().applyQuaternion(this.lean).multiplyScalar(this.rate);
+    const t = turning.age / turning.over;
+    return turning.axis.clone().multiplyScalar(t < 1 ? (6 * t * (1 - t)) / turning.over : 0);
+  }
+
+  /** Turns the jelly from one way round to another in so many seconds, and not around any more. */
+  face(from: THREE.Quaternion, to: THREE.Quaternion, over: number): void {
+    const way = to.clone().multiply(from.clone().invert()), half = Math.hypot(way.x, way.y, way.z), angle = 2 * Math.atan2(half, way.w);
+    this.turning = { from: from.clone(), to: to.clone(), over, axis: new THREE.Vector3(way.x, way.y, way.z).multiplyScalar(half > 1e-6 ? angle / half : 0), age: 0 };
+  }
+
+  /** How a jelly is turned. */
+  wayOf({ turn }: Pose): THREE.Quaternion {
+    return rotationOf(turn);
   }
 
   /** Goes on with the turning and the swinging. */
   step(dt: number): void {
     const { swing, beat, turn } = this.order, before = this.place.x, omega = 2 * Math.PI * beat;
     this.clock += dt;
+    if (this.turning) this.turning.age += dt;
     this.rate += (2 * Math.PI * turn - this.rate) * (1 - Math.exp(-7 * dt));
     this.angle += this.rate * dt;
     this.place.x = swing * Math.sin(omega * this.clock);
@@ -52,8 +76,7 @@ export class Thread {
     // The short way round from how it is turned to how it should be.
     const off = this.turn.clone().multiply(rotationOf(pose.turn).invert());
     if (off.w < 0) off.set(-off.x, -off.y, -off.z, -off.w);
-    const axis = UP.clone().applyQuaternion(this.lean).multiplyScalar(this.rate);
-    const spin = new THREE.Vector3(off.x, off.y, off.z).multiplyScalar(2 * force * turn * turn).addScaledVector(axis.sub(omega), force * 2 * still * turn).multiplyScalar(dt);
+    const spin = new THREE.Vector3(off.x, off.y, off.z).multiplyScalar(2 * force * turn * turn).addScaledVector(this.spin.sub(omega), force * 2 * still * turn).multiplyScalar(dt);
     flight.push(body, (x, y, z, v, i) => {
       const rx = x - at.x, ry = y - at.y, rz = z - at.z;
       v[i]! += push.x + spin.y * rz - spin.z * ry;
@@ -62,6 +85,9 @@ export class Thread {
     });
   }
 }
+
+/** From 0 to 1, slow at both ends. */
+const eased = (t: number): number => (t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** The turn in a map that also stretches: the nearest one without that. */
 function rotationOf(turn: THREE.Matrix3): THREE.Quaternion {

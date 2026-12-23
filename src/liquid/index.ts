@@ -384,6 +384,11 @@ export class Liquids {
     this.version++;
   }
 
+  /** Pushes loose liquid that is nearer to a place than `reach`, most of all what is right there. `way` is by how much faster that gets. */
+  push(at: Vec3, way: Vec3, reach: number): void {
+    this.loose.push(at, way, reach);
+  }
+
   /** Makes liquid loose. Without room for more particles it goes down at once. */
   private release(kind: number, volume: number, { x, y, z }: THREE.Vector3, speed: THREE.Vector3): void {
     if (!this.loose.add(kind, volume, x, y, z, speed.x, speed.y, speed.z) && !this.sky) this.puddle.add(kind, x, z, volume, 4 * this.loose.gap);
