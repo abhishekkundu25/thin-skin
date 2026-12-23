@@ -44,6 +44,8 @@ export interface Mood {
   lamp: number;
   /** How much brighter than usual honey shines through thin skin: 1 as usual. */
   shine: number;
+  /** So many millimetres of skin show like one, on a screen where nobody can cut finer. */
+  grip: number;
   /** 0 to 1: how much is at stake. The lamp draws in and gets redder, and what is behind the jelly comes nearer. */
   dare: number;
   /** 0 to 1: a heart that beats in the light behind the jelly. */
@@ -177,7 +179,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
 
   const room = new BakedCube(256, roomFragment);
   const mood: Mood = {
-    clock: 0, dust: 0, lamp: 1, shine: 1, dare: 0, beat: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
+    clock: 0, dust: 0, lamp: 1, shine: 1, grip: 1, dare: 0, beat: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
     fresh: { way: new THREE.Vector2(1, 0), run: 0, running: 0, around: 0, glinting: 0 },
     glows: Array.from({ length: LAMPS }, () => ({ at: new THREE.Vector3(0, 0, 1), color: new THREE.Color(0) })),
   };
@@ -219,7 +221,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     uFaces: { value: Array.from({ length: FACES }, () => new THREE.Vector4()) }, uFaceCount: { value: 0 }, uFaceCore: { value: -1 },
     uInterior: { value: interior }, uInteriorFrom: { value: new THREE.Vector3() }, uInteriorSize: { value: new THREE.Vector3(1, 1, 1) }, uInteriorCore: { value: -1 },
     uFresh: { value: new THREE.Vector4() }, uFreshMiddle: { value: new THREE.Vector4(0, 0, 0, 1) }, uFreshWay: { value: new THREE.Vector3(1, 0, 0) }, uRun: { value: new THREE.Vector4() },
-    uShine: { value: 1 }, uDare: { value: 0 }, uBeat: { value: 0 }, uMolten: { value: 0 }, uFlood: { value: mood.flood.color }, uFloodAt: { value: mood.flood.at },
+    uShine: { value: 1 }, uGrip: { value: 1 }, uDare: { value: 0 }, uBeat: { value: 0 }, uMolten: { value: 0 }, uFlood: { value: mood.flood.color }, uFloodAt: { value: mood.flood.at },
     uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
     uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uFocusZ: { value: eye },
   } satisfies Uniforms;
@@ -342,6 +344,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     shared.uDust.value = mood.dust;
     shared.uLamp.value = mood.lamp;
     shared.uShine.value = mood.shine;
+    shared.uGrip.value = mood.grip;
     shared.uDare.value = mood.dare;
     shared.uBeat.value = mood.beat;
     shared.uMolten.value = mood.molten;

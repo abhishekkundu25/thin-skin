@@ -23,6 +23,7 @@ uniform float uFocusZ;
 uniform float uClock;
 uniform bool uFine; // whether there is time for what is small
 uniform float uShine; // how much brighter than usual honey shows through thin skin
+uniform float uGrip; // so many millimetres of skin show like one
 uniform float uMolten; // how much light is still in honey that runs out
 uniform vec4 uFresh; // the face of the last cut at rest, where dot(xyz, p) = w
 uniform vec4 uFreshMiddle; // and how far it reaches from there
@@ -65,6 +66,7 @@ vec3 behindIt(vec3 at, vec3 dir, float blur) {
 
 // The light that comes through so many millimetres of skin: next to nothing at first, and hotter with every halving.
 vec3 shineOf(float skin) {
+  skin /= uGrip;
   float halvings = log2(3.0 / max(skin, 0.05));
   vec3 color = mix(vec3(1.0, 0.20, 0.015), vec3(1.0, 0.46, 0.07), smoothstep(-1.0, 2.0, halvings));
   color = mix(color, vec3(1.0, 0.86, 0.55), smoothstep(2.0, 5.4, halvings));

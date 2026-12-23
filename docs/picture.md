@@ -7,6 +7,7 @@ const page = openBench(canvas);                             // makes the stage, 
 const picture = createPicture(page.stage, page.bench);      // src/thin/picture, a Listener of the contract
 page.onStroke = picture.stroke;                             // the finger, at once
 picture.still = isMotionReduced;                            // no drifting, shaking or beating
+picture.grip = gripOf(pixels, isFinger);                    // skin that is worth as much shows as hot on every screen
 // In every frame:
 const events = page.step(dt), { commands, events: told } = rules.step(dt, events);
 picture.hear([...events, ...told], dt);                     // also with an empty list, since it goes on by dt

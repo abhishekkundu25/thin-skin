@@ -17,7 +17,7 @@ export const STEADY = 0.25;
 /** How soon the lamp draws in, and out again. */
 export const DARE = { comes: 2.2, goes: 6 } as const;
 
-/** Under this many millimetres a cut is a very thin one, and the picture holds its breath for so long. */
+/** Under this many millimetres a cut is a very thin one, where a line is as easy to hit as with a mouse, and the picture holds its breath for so long. */
 export const THIN = 1, BREATH = 0.55;
 /** Light on the face of a cut: seconds in which it runs over it, and in which a glint goes once around its rim. */
 export const RUN = 0.42, ROUND = 0.75;

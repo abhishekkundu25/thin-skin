@@ -26,6 +26,11 @@ const COLORS = new Map<string, Rgb>([...FLAVOURS, ...LIQUIDS].map(({ id, swatch 
 export interface Picture extends Listener {
   /** No drifting, shaking or beating of the picture, for those whom that makes sick. */
   still: boolean;
+  /**
+   * How much farther out lines are on this screen, see `gripOf` in the rules: 1 for a mouse on a computer. Skin that is worth
+   * as much shows as hot everywhere.
+   */
+  grip: number;
   /** The way of the finger, at once. Call it before the picture is drawn, and it is in that picture. */
   readonly stroke: (phase: "start" | "move" | "end", at: Spot) => void;
 }
@@ -44,6 +49,7 @@ export function createPicture(stage: Pick<Stage, "mood" | "overlay" | "half">, b
 
 class Show implements Picture {
   still = false;
+  grip = 1;
   private readonly trail = new Trail();
   private clock = 0;
   private beat = 0;
@@ -135,7 +141,7 @@ class Show implements Picture {
   }
 
   private shave({ from, to, at, skin, thinnest, slice, speed }: Of<"shave">): void {
-    const { overlay, mood } = this.stage, dx = to.x - from.x, dy = to.y - from.y, long = Math.hypot(dx, dy) || 1, much = halvings(skin);
+    const { overlay, mood } = this.stage, dx = to.x - from.x, dy = to.y - from.y, long = Math.hypot(dx, dy) || 1, much = halvings(skin / this.grip);
     this.thinnest = thinnest;
     this.cutAge = 0;
     mood.fresh.way.set(dx / long, dy / long);
@@ -148,7 +154,7 @@ class Show implements Picture {
       const t = Math.random(), side = i % 2 ? 1 : -1, out = 0.5 + 2.6 * Math.random() ** 2, drawn = 0.04 * speed * Math.random();
       overlay.add({ kind: Light.Glint, x: from.x + t * dx, y: from.y + t * dy, dx: (-dy * side * out + dx * drawn) / long, dy: (dx * side * out + dy * drawn) / long, size: 0.010 + 0.010 * Math.random(), life: 0.2 + 0.3 * Math.random(), color: PALE, power: 0.6, fall: 4 });
     }
-    if (skin > feel.THIN) return;
+    if (skin > feel.THIN * this.grip) return;
     // So thin that everything holds its breath: the room goes back, and the thin place opens like a star.
     this.hush = feel.BREATH;
     this.glint = 0.55 + 0.16 * much;
@@ -237,6 +243,7 @@ class Show implements Picture {
     this.cutAge += dt;
     mood.clock = this.clock;
     mood.dust = bench.time;
+    mood.grip = this.grip;
 
     this.aim(dt);
     overlay.setTrail(trail.points, trail.update(dt));
@@ -273,7 +280,7 @@ class Show implements Picture {
     if (this.cutAge > 2 * feel.ROUND) this.glint = 0;
 
     // What the honey throws on the bench below, more the thinner it stands there.
-    const bright = this.hangs ? 0.035 + 0.030 * halvings(this.thinnest) : 0, rate = 1 - fade(5, dt);
+    const bright = this.hangs ? 0.035 + 0.030 * halvings(this.thinnest / this.grip) : 0, rate = 1 - fade(5, dt);
     mood.spill.r += (1.0 * bright * mood.shine - mood.spill.r) * rate;
     mood.spill.g += (0.46 * bright * mood.shine - mood.spill.g) * rate;
     mood.spill.b += (0.10 * bright * mood.shine - mood.spill.b) * rate;
