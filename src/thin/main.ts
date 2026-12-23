@@ -151,7 +151,8 @@ function advance(real: number, gap = real): void {
   page.hear(events);
   if (!settings.buzz) return;
   const buzz = pulse.hear(events, real);
-  if (buzz) navigator.vibrate?.(buzz);
+  // Before a first finger was lifted Chrome does not allow it, and says so each time.
+  if (buzz && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(buzz);
 }
 
 /** A picture that stands still is not drawn again by itself. */
