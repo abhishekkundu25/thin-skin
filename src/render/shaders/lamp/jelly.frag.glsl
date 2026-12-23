@@ -231,7 +231,8 @@ void main() {
     vec3 dye = uAbsorb[medium], cloud = uScatter[medium];
     vec3 beyond = mix(behindIt(far, leaving, 1.0), tamed(0.34 * roomAt(reflect(inward, farNormal), 2.5)), inner);
     // A part of the light comes straight through, or a face that turns the dark to the eye would look like black glass.
-    beyond = mix(beyond, textureLod(uScene, vUv, 0.0).rgb, 0.36);
+    vec4 here = textureLod(uScene, vUv, 0.0);
+    beyond = mix(beyond, here.rgb, 0.36);
     vec3 haze = 0.5 * roomAt(normalize(view + 0.4 * normal), 5.0) + 0.3 * roomAt(vec3(0.0, 1.0, 0.0), 5.0) + glowsAt(point + 0.4 * chord * view);
     vec3 through = exp(-(dye + cloud) * chord);
     light = beyond * through + haze * (1.0 - exp(-cloud * chord));
@@ -240,10 +241,11 @@ void main() {
 
     if (core >= 0) {
       openCore(core);
-      // Behind a paw there can be the body, whose own faces nobody has looked for. The honey in it shows all the same.
-      bool goesOn = uAlone;
-#ifdef BEHIND
-      goesOn = true;
+      // Behind a paw there can be the body, whose own faces nobody has looked for or found. The honey in it shows all the same.
+      // What a cut has opened goes on in the formula where there is no jelly any more.
+      bool goesOn = !isOpen;
+#ifndef BEHIND
+      goesOn = goesOn && (uAlone || here.a < 0.5);
 #endif
       lookAlong(core, point, view, chord, frontRest.xyz, backRest.xyz);
       if (goesOn) restWay = toRest * view;

@@ -27,7 +27,7 @@ Two rulers measure it, in millimetres of the game. A jelly is about 50 mm wide, 
 
 | | Middle | 95% | Worst |
 |---|---|---|---|
-| `scripts/bench-sight.mjs`: pixels taken for honey, against where a cut turns from a shave into a burst. On the bench while the jelly turns, leans, swings and wobbles, whole and cut, 42900 lines | 0.027 | 0.048 | 0.81 |
+| `scripts/bench-sight.mjs`: pixels taken for honey, against where a cut turns from a shave into a burst. On the bench while the jelly turns, leans, swings and wobbles, whole and cut, 42900 lines | 0.028 | 0.056 | 0.32 |
 | The same with the renderer of Jelly Slice | | 5.4 | 9.8 |
 | `scripts/outline.mjs`: the edge in the finished picture, where the light and colour of the honey change most. 13 moulds, whole and with six cuts, 16 poses, 48 directions, 19968 places. 93% are within 0.1 mm | 0.010 | 0.11 | 0.95 |
 

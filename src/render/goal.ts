@@ -29,7 +29,7 @@ export function honeyPoints(mould: MouldId): Float32Array {
       } else [x, y, z] = [at[0] + radii[0] * out * Math.cos(turn), at[1] + radii[1] * up, at[2] + radii[2] * out * Math.sin(turn)];
       if (field(x, y, z) < -0.03) continue;
       // Where parts melt together the honey stands out a little farther than each of them.
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 8; k++) {
         const d = field(x, y, z), gx = (field(x + e, y, z) - field(x - e, y, z)) / (2 * e), gy = (field(x, y + e, z) - field(x, y - e, z)) / (2 * e), gz = (field(x, y, z + e) - field(x, y, z - e)) / (2 * e);
         const step = d / (gx * gx + gy * gy + gz * gz || 1);
         x -= step * gx, y -= step * gy, z -= step * gz;
