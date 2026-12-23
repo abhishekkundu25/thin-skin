@@ -10,6 +10,8 @@ export class RealTable implements Table {
   private order: Extract<Command, { kind: "hang" }>["order"] | null = null;
   private burst = false;
   private since = Infinity;
+  /** When it was told to come. It swings from then on. */
+  private told = 0;
 
   constructor(private readonly bench: JellyBench) {}
 
@@ -28,7 +30,7 @@ export class RealTable implements Table {
   }
   /** Somebody else has told the bench. */
   obeyed(command: Command): void {
-    if (command.kind === "hang") [this.order, this.burst, this.since] = [command.order, false, Infinity];
+    if (command.kind === "hang") [this.order, this.burst, this.since, this.told] = [command.order, false, Infinity, this.time];
     else if (command.kind !== "time") this.order = null;
   }
   stroke(phase: "start" | "move" | "end", at: Spot): void {
@@ -54,14 +56,14 @@ export class RealTable implements Table {
     if (!order || !piece) return null;
     const { state } = piece, { points } = honeyOf(order.mould), lodging = new Lodging(state.shape), here: [number, number, number] = [0, 0, 0];
     const honey = new Float32Array((2 * points.length) / 3), jelly = new Float32Array((2 * piece.surface.position.length) / 3);
-    // It goes on as it swings and turns now, which people foresee well.
-    const { middle: [mx, my, mz], drift: [vx] } = state, [wx, wy, wz] = this.bench.flight.turningOf(state), fast = Math.hypot(wx, wy, wz) || 1, [ax, ay, az] = [wx / fast, wy / fast, wz / fast];
+    // It goes on to turn around the point that it hangs on, and that to swing, which people foresee well.
+    const swung = (time: number) => order.swing * Math.sin(2 * Math.PI * order.beat * time), now = this.time - this.told, from = swung(now), to = swung(now + ahead);
+    const [wx, wy, wz] = this.bench.flight.turningOf(state), fast = Math.hypot(wx, wy, wz) || 1, [ax, ay, az] = [wx / fast, wy / fast, wz / fast];
     const cos = Math.cos(fast * ahead), sin = Math.sin(fast * ahead);
     const put = (out: Float32Array, i: number, x: number, y: number, z: number) => {
-      const [rx, ry, rz] = [x - mx, y - my, z - mz], along = (ax * rx + ay * ry + az * rz) * (1 - cos);
-      const near = nearness(mz + rz * cos + (ax * ry - ay * rx) * sin + az * along);
-      out[2 * i] = (mx + vx * ahead + rx * cos + (ay * rz - az * ry) * sin + ax * along) * near;
-      out[2 * i + 1] = (my + ry * cos + (az * rx - ax * rz) * sin + ay * along) * near;
+      const rx = x - from, along = (ax * rx + ay * y + az * z) * (1 - cos), near = nearness(z * cos + (ax * y - ay * rx) * sin + az * along);
+      out[2 * i] = (to + rx * cos + (ay * z - az * y) * sin + ax * along) * near;
+      out[2 * i + 1] = (y * cos + (az * rx - ax * z) * sin + ay * along) * near;
     };
     for (let i = 0; i < points.length; i += 3) lodging.place(state.position, points[i]!, points[i + 1]!, points[i + 2]!, here), put(honey, i / 3, ...here);
     const { position: p } = piece.surface;
