@@ -28,6 +28,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
   let preview: "music" | "effects" | undefined;
   let pendingButton: boolean | undefined;
   const pending = new Map<string, GameEvent>();
+  let opening = -Infinity;
 
   // Keep state across a call, without playing every missed swipe on return.
   function hear(batch: readonly GameEvent[]) {
@@ -38,12 +39,18 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     if (paused || !ctx || !mixer || !score || background || ctx.state !== "running") {
       for (const e of batch) {
         if (e.kind === "run") pending.clear();
+        if (ctx && !mixer && !paused && !background && (e.kind === "hung" || e.kind === "shave")) {
+          // The first jelly can arrive while addModule is still in flight.
+          pending.set("opening", e);
+          opening = performance.now();
+        }
         if (e.kind === "run" || e.kind === "heat" || e.kind === "dare") pending.set(e.kind, e);
       }
       return;
     }
     const now = mixer.frame(ctx.currentTime);
     if (pending.size) {
+      if (performance.now() - opening > 180) pending.delete("opening");
       batch = [...pending.values(), ...batch];
       pending.clear();
     }
@@ -81,6 +88,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
 
   function hide() {
     background = true;
+    pending.delete("opening");
     if (ctx?.state === "running") void ctx.suspend().catch(() => {});
   }
 
@@ -109,6 +117,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     pause() {
       if (paused) return;
       paused = true;
+      pending.delete("opening");
       if (ctx) mixer?.pause(ctx.currentTime);
     },
     resume() {
@@ -128,7 +137,12 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
         } catch {
           return;
         }
-        ctx.onstatechange = () => ctx?.state === "running" ? hear([]) : wake();
+        ctx.onstatechange = () => {
+          if (background || document.hidden) hide();
+          else if (ctx?.state === "running") hear([]);
+          else wake();
+        };
+        if (document.hidden) hide();
         document.addEventListener("visibilitychange", () => document.hidden ? hide() : show(), options);
         window.addEventListener("pagehide", hide, options);
         window.addEventListener("pageshow", show, options);

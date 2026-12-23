@@ -1,5 +1,18 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createSound } from ".";
+import { hung, shave, start } from "./takes";
+
+const play = vi.fn();
+vi.mock("./mix", async load => ({
+  ...await load<typeof import("./mix")>(),
+  Mixer: class {
+    play = play;
+    frame() { return 0; }
+    cancel() {}
+    duck() {}
+    flush() {}
+  },
+}));
 
 class Device {
   state = "suspended";
@@ -15,9 +28,10 @@ function page() {
   const doc = Object.assign(new EventTarget(), { hidden: false });
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", doc);
-  vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+  const worker = { postMessage() {}, terminate() {}, onmessage: (_: { data: object }) => {} };
+  vi.stubGlobal("Worker", class { constructor() { return worker; } });
   vi.stubGlobal("AudioContext", class { constructor() { opened(); return device; } });
-  return { device, opened, doc, sound: createSound(42) };
+  return { device, opened, doc, worker, sound: createSound(42) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -80,5 +94,22 @@ it("can pause before unlock and keeps a visible device available for controls", 
   doc.hidden = false;
   doc.dispatchEvent(new Event("visibilitychange"));
   expect(device.state).toBe("running");
+  sound.dispose();
+});
+
+it("keeps the opening wobble during unlock but never replays a swipe from a hidden tab", async () => {
+  const { sound, worker, doc } = page();
+  sound.unlock();
+  sound.hear([start, hung], 1 / 60);
+  worker.onmessage({ data: {} });
+  await Promise.resolve();
+  expect(play.mock.calls.some(([name]) => name === "hang")).toBe(true);
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  sound.hear([shave(1)], 1 / 60);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  sound.hear([], 1 / 60);
+  expect(play.mock.calls.some(([name]) => name === "shear")).toBe(false);
   sound.dispose();
 });
