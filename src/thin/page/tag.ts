@@ -2,7 +2,7 @@ import type { Spot } from "../contract";
 import { add } from "./dom";
 import { setLine } from "./letters";
 import { isCalm, jellyAt, play } from "./motion";
-import { fitted, type Area, type Oval, type Point } from "./places";
+import { fitted, type Area, type Box, type Oval, type Point } from "./places";
 import { CORE, drawTubes, type Tone } from "./tubes";
 import { inMillimetres, type Say } from "./words";
 
@@ -24,8 +24,8 @@ export class Tag {
   private readonly board: HTMLCanvasElement;
   private readonly pen: CanvasRenderingContext2D;
   private moving: Animation | null = null;
-  /** Where its middle is, in pixels of the page. */
-  at: Point = { x: 0, y: 0 };
+  /** What is written, in pixels of the page. */
+  box: Box = { x: 0, y: 0, width: 0, height: 0 };
 
   constructor(parent: Element) {
     this.hair = add(parent, "hair");
@@ -39,7 +39,7 @@ export class Tag {
   }
 
   /** `from` is the thin place, `out` the way out of the jelly there, and `skin` how thick that of the number is, in units of the letters. */
-  show({ above, millimetres, below }: Say, skin: number, tone: Tone, from: Point, out: Spot, area: Area, jelly: Oval, usual: number): void {
+  show({ above, millimetres, below }: Say, skin: number, tone: Tone, from: Point, out: Spot, area: Area, jelly: Oval, taken: readonly Area[], usual: number): void {
     const { pen: c } = this, text = inMillimetres(millimetres), wide = setLine(text, 1.4 * skin).width * SIZE, rim = (CORE / 2 + skin) * SIZE;
     c.clearRect(0, 0, WIDE, HIGH);
     c.font = `600 ${TEXT}px ${FONT}`;
@@ -54,15 +54,15 @@ export class Tag {
     c.fillText(below, WIDE / 2, BELOW);
 
     const top = above ? ABOVE - TEXT : FOOT - 100 * SIZE - rim, foot = below ? BELOW + 5 : FOOT + rim, high = foot - top;
-    const at = fitted(out, { width: usual * (widest + 8), height: usual * high }, area, jelly), zoom = usual * at.scale, size = { width: zoom * (widest + 8), height: zoom * high }, dx = at.x - from.x, dy = at.y - from.y, long = Math.hypot(dx, dy) || 1;
-    // What is written need not be in the middle of the canvas.
-    this.at = { x: at.x, y: at.y + zoom * ((HIGH - foot - top) / 2) };
+    const at = fitted(out, { width: usual * (widest + 8), height: usual * high }, area, jelly, taken), zoom = usual * at.scale, size = { width: zoom * (widest + 8), height: zoom * high }, dx = at.x - from.x, dy = at.y - from.y, long = Math.hypot(dx, dy) || 1;
+    this.box = { x: at.x, y: at.y, ...size };
     // The hair ends where the box of the number begins.
     const edge = Math.min(long, Math.min(Math.abs(dx) > 1 ? (long * size.width) / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1 ? (long * size.height) / 2 / Math.abs(dy) : Infinity));
     const way = `translate(${from.x}px, ${from.y}px) rotate(${Math.atan2(dy, dx)}rad)`, hair = Math.max(0, long - edge - 4), time = tone === "red" ? HURTS : STAYS;
     this.hair.classList.toggle("red", tone === "red");
     play(this.hair, [{ transform: `${way} scaleX(0)`, opacity: 1 }, { transform: `${way} scaleX(${hair / 100})`, opacity: 1, offset: 130 / time }, { transform: `${way} scaleX(${hair / 100})`, opacity: 0.9, offset: Math.min(0.99, 1100 / time) }, { transform: `${way} scaleX(${hair / 100})`, opacity: tone === "red" ? 0.9 : 0 }], { duration: time, fill: "forwards" });
-    const place = `translate(${this.at.x}px, ${this.at.y}px)`, spring = Array.from({ length: 16 }, (_, i): Keyframe => {
+    // What is written need not be in the middle of the canvas.
+    const place = `translate(${at.x}px, ${at.y + zoom * ((HIGH - foot - top) / 2)}px)`, spring = Array.from({ length: 16 }, (_, i): Keyframe => {
       const t = i / 15, much = isCalm() ? 1 : 0.55 + 0.45 * jellyAt(t, 1.5);
       return { transform: `${place} scale(${zoom * much})`, opacity: Math.min(1, 5 * t), offset: (420 * t) / time };
     });

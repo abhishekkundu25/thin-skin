@@ -254,13 +254,18 @@ body {
 }
 
 /* The pot: dark glass, and honey when there is something to keep. */
+.hud .pot,
+.hud .times {
+  /* On a narrow phone both move to the left, so that what the next cut is worth has room as well. */
+  --aside: max(0px, 196px - 50vw);
+}
 .hud .pot {
   --high: calc(64px * var(--k));
   left: 50%;
   bottom: calc(var(--bottom) + 14px * var(--k));
   width: calc(228px * var(--k));
   height: var(--high);
-  margin-left: calc(-114px * var(--k));
+  margin-left: calc(-114px * var(--k) - var(--aside));
   border-radius: calc(var(--high) / 2);
   pointer-events: auto;
 }
@@ -329,7 +334,7 @@ body {
   white-space: nowrap;
 }
 .pot.quiet .told {
-  opacity: 0.3;
+  opacity: 0;
 }
 .pot.can .told,
 .pot:not(.can) .inside {
@@ -384,7 +389,7 @@ body {
 /* What the next cut is worth hangs beside it. */
 .hud .times {
   --s: calc(0.23px * var(--k));
-  left: calc(50% + 122px * var(--k));
+  left: calc(50% + 125px * var(--k) - var(--aside));
   bottom: calc(var(--bottom) + 20px * var(--k));
   width: calc(62px * var(--k));
   height: calc(48px * var(--k));
@@ -612,6 +617,14 @@ body {
 .hint.shown {
   opacity: 1;
 }
+/* The first number may stand just where these were. */
+[data-showing="play"] :is(.hint, .goal, .end) {
+  transition: none;
+}
+/* While a finger draws its own line, nothing else moves beside it. */
+.hint.busy span {
+  visibility: hidden;
+}
 .hint i {
   position: absolute;
   left: -70px;
@@ -693,7 +706,7 @@ body {
 }
 .end.nothing .better {
   order: -1;
-  margin: 0.3em auto 0.4em;
+  margin: 0.3em auto 0.5em;
   font-size: calc(30px * var(--k));
   font-weight: 600;
   line-height: 1.15;
@@ -746,17 +759,16 @@ body {
 }
 /* A high jelly would stand behind the score. */
 [data-shape="low"] .hud .score {
-  left: calc(var(--left) - 42 * var(--places) * var(--s) + 48px);
+  left: calc(var(--left) - 42 * var(--places) * var(--s) + 84px);
   margin: 0;
 }
 [data-shape="low"] .hud .best {
   right: auto;
-  width: 96px;
+  width: 168px;
   left: var(--left);
 }
 [data-shape="low"] .hud .beads {
-  left: calc(var(--left) + 48px);
-  top: calc(var(--top) + 88px);
+  left: calc(var(--left) + 84px);
 }
 
 /* All shapes, and what one has done with each. */

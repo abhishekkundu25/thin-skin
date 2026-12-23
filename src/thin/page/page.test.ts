@@ -5,10 +5,10 @@ import { lengthOf, standOf as stripOf } from "./digits.ts";
 import { Flow, TIMES } from "./flow.ts";
 import { setLine } from "./letters.ts";
 import { Pulse } from "./phone.ts";
-import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
+import { fitted, nextTo, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
 import type { News, Tally } from "../rules/records.ts";
-import { begin, Help, inMillimetres, missed, newsOf, stakes } from "./words.ts";
+import { begin, Help, inMillimetres, missed, newsOf, peeling, stakes } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -151,6 +151,7 @@ test("the run of a day has a best of its own to beat, and the first go is there 
 test("what is new about a shape is told when it is kept, and the best of it at the end", () => {
   const one = (what: News["what"], mould: News["mould"], value: number): News => ({ what, mould, value }), shapes = { duck: { skin: 0.31, pot: 90, peeled: true }, ring: { skin: 1, pot: 900, peeled: false }, egg: { skin: 1, pot: 9, peeled: false } };
   expect([one("first", "ring", 1), one("peeled", "duck", 0.31), one("skin", "duck", 0.31), one("pot", "ring", 1240)].map(newsOf)).toEqual(["the crown is on your shelf", "your first peeled duck", "your thinnest duck, 0.31 mm", "your best crown, 1\u2009240"]);
+  expect([peeling("ring"), peeling(null)]).toEqual(["Your first crown, and ×1.5", "Thin all around pays ×1.5"]);
   const end = (...news: News[]) => new Help(() => 9).end(tally({ news }), { score: 9000 }, shapes);
   expect(end(one("pot", "ring", 1240), one("skin", "duck", 0.31))).toMatchObject({ goal: "Your thinnest duck, 0.31 mm", isReached: true });
   expect(end(one("skin", "duck", 0.31), one("peeled", "duck", 0.31)).goal).toBe("Your first peeled duck, 1 of 13");
@@ -158,22 +159,36 @@ test("what is new about a shape is told when it is kept, and the best of it at t
   expect(end(one("first", "ring", 1), one("first", "egg", 1)).goal).toBe("2 new shapes on your shelf, 3 of 13");
 });
 
-test("the number stands in the picture and beside the jelly, wherever the cut was", () => {
-  for (const [width, height] of [[390, 844], [844, 390], [1280, 800], [768, 1024], [2200, 1100], [360, 640]] as const) {
-    const y = 18 * Math.max(Math.tan((14 * Math.PI) / 180), (0.225 * height) / width), half = { x: (y * width) / height, y }, zoom = zoomOf(width, height), metre = height / (2 * half.y);
-    // As `Hud.fit` finds it: between the score and the pot, which stand beside the jelly on a phone held sideways.
-    const isLow = shapeOf(width, height) === "low", area = { left: 10, right: width - 10, top: isLow ? 6 : 16 + 90 * zoom, bottom: height - (isLow ? 6 : 20 + 78 * zoom) };
+/** What stands on a screen, as `Hud.fit` finds it: where numbers may be, and the button with what the next cut is worth. */
+function screen(width: number, height: number) {
+  const zoom = zoomOf(width, height), isLow = shapeOf(width, height) === "low", middle = width / 2 - (isLow ? 0 : Math.max(0, 196 - width / 2));
+  const box = (left: number, wide: number, high: number) => ({ left: left - 10 * zoom, right: left + wide + 10 * zoom, top: height - 16 - 14 * zoom - high - 10 * zoom, bottom: height - 20 });
+  return {
+    zoom, area: { left: 10, right: width - 10, top: isLow ? 6 : 16 + 90 * zoom, bottom: height - (isLow ? 6 : 28 + 78 * zoom) },
+    taken: isLow ? [box(width - 206, 190, 64), box(width - 278, 62, 56)] : [box(middle - 114 * zoom, 228 * zoom, 64 * zoom), box(middle + 122 * zoom, 62 * zoom, 56 * zoom)],
+  };
+}
+const SCREENS = [[390, 844], [844, 390], [1280, 800], [768, 1024], [2200, 1100], [360, 640], [320, 568]] as const;
+interface Edges { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }
+const edgesOf = ({ x, y }: { readonly x: number; readonly y: number }, width: number, height: number): Edges => ({ left: x - width / 2, right: x + width / 2, top: y - height / 2, bottom: y + height / 2 });
+const isOn = (a: Edges, b: Edges) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+
+test("the number stands in the picture, beside the jelly and on nothing else, wherever the cut was, and what it has brought next to it", () => {
+  for (const [width, height] of SCREENS) {
+    const y = 18 * Math.max(Math.tan((14 * Math.PI) / 180), (0.225 * height) / width), half = { x: (y * width) / height, y }, metre = height / (2 * half.y), { zoom, area, taken } = screen(width, height);
     for (const mould of ["dome", "cube", "bear", "bunny", "wheel"] as const) {
       const size = sizeOf(mould, half), [wide, high] = boxOf(mould), jelly = { ...pixelsOf({ x: 0, y: 0 }, half, { width, height }), wide: (wide * size * metre) / 2, high: (high * size * metre) / 2 };
-      for (let a = 0; a < 6.3; a += 0.4) {
-        // "cut 1.3 mm closer to the honey", in three lines.
-        const full = { width: 165 * zoom, height: 121 * zoom }, at = fitted({ x: Math.cos(a), y: Math.sin(a) }, full, area, jelly), box = { width: at.scale * full.width, height: at.scale * full.height };
-        expect(at.x - box.width / 2).toBeGreaterThanOrEqual(area.left - 1e-6);
-        expect(at.x + box.width / 2).toBeLessThanOrEqual(area.right + 1e-6);
-        expect(at.y - box.height / 2).toBeGreaterThanOrEqual(area.top - 1e-6);
-        expect(at.y + box.height / 2).toBeLessThanOrEqual(area.bottom + 1e-6);
-        const dx = Math.max(0, Math.abs(at.x - jelly.x) - box.width / 2) / jelly.wide, dy = Math.max(0, Math.abs(at.y - jelly.y) - box.height / 2) / jelly.high;
-        expect(Math.hypot(dx, dy), `${mould} on ${width}x${height}, ${a.toFixed(1)}`).toBeGreaterThanOrEqual(1);
+      for (let a = 0; a < 6.3; a += 0.4) for (const full of [{ width: 165 * zoom, height: 121 * zoom }, { width: 178 * zoom, height: 92 * zoom }]) {
+        // "cut 1.3 mm closer to the honey" in three lines, and a number with its name.
+        const at = fitted({ x: Math.cos(a), y: Math.sin(a) }, full, area, jelly, taken), box = edgesOf(at, at.scale * full.width, at.scale * full.height), said = `${mould} on ${width}x${height}, ${a.toFixed(1)}`;
+        expect(box.left >= area.left - 1e-6 && box.right <= area.right + 1e-6 && box.top >= area.top - 1e-6 && box.bottom <= area.bottom + 1e-6, said).toBe(true);
+        for (const one of taken) expect(isOn(box, one), said).toBe(false);
+        const dx = Math.max(0, Math.abs(at.x - jelly.x) - (box.right - box.left) / 2) / jelly.wide, dy = Math.max(0, Math.abs(at.y - jelly.y) - (box.bottom - box.top) / 2) / jelly.high;
+        // The honey fills about 0.7 of it. On the smallest phones a corner of the text may touch the rim of the jelly.
+        expect(Math.hypot(dx, dy), said).toBeGreaterThanOrEqual(width < 350 ? 0.85 : 1);
+        const own = { width: 92 * zoom, height: 38 * zoom }, gain = edgesOf(nextTo({ x: at.x, y: at.y, width: box.right - box.left, height: box.bottom - box.top }, own, { ...area, bottom: height }, taken, jelly), own.width, own.height);
+        for (const one of [box, ...taken]) expect(isOn(gain, one), said).toBe(false);
+        expect(gain.left >= 0 && gain.right <= width && gain.top >= 0 && gain.bottom <= height, said).toBe(true);
       }
     }
   }

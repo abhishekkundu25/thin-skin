@@ -159,7 +159,10 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     hear(events) {
       hud.hear(events);
       photo.hear(events);
-      for (const event of events) if (event.kind === "past" && event.why) advise(missed(event.why, help.isNew));
+      for (const event of events) {
+        if (event.kind === "past" && event.why) advise(missed(event.why, help.isNew));
+        else if (event.kind === "stroke") hint.classList.toggle("busy", event.phase === "start");
+      }
     },
     look: (real) => photo.look(real),
     frame(real) {

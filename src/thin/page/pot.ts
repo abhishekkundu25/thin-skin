@@ -33,6 +33,11 @@ export class Pot {
     this.worth = this.times.querySelector("b")!;
   }
 
+  /** Where it stands what the next cut is worth. */
+  get worthAt(): DOMRect {
+    return this.times.getBoundingClientRect();
+  }
+
   /** The button has another size. The ring begins below it, goes up on both sides, and closes in the middle above. */
   fit(zoom: number): void {
     const { offsetWidth: w, offsetHeight: h } = this.button, far = AROUND * zoom, r = h / 2 + far, side = w / 2 - h / 2;
@@ -56,13 +61,13 @@ export class Pot {
     play(this.rings, isCalm() ? [{ opacity: 0.3 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0.2, offset: 0.2 }, { opacity: 1, offset: 0.4 }, { opacity: 0.2, offset: 0.6 }, { opacity: 1 }], { duration: 1100 });
   }
 
-  /** A new jelly: nothing is in it. `order` is what to do. */
-  open(order: string, times: number): void {
+  /** A new jelly: nothing is in it. `order` is what to do, which waits while something else is to be read. */
+  open(order: string, times: number, isQuiet = false): void {
     this.value.set(0);
     this.close(0);
     this.can = false;
     this.button.classList.remove("can");
-    this.order(order);
+    this.order(order, isQuiet);
     this.multiply(times);
   }
 

@@ -69,6 +69,9 @@ export function stakes(now: Stakes, { best, shapes }: Pick<Records, "best" | "sh
   return skin < (shapes[mould]?.skin ?? 0) ? `your thinnest ${nameOf(mould)} if you keep it` : null;
 }
 
+/** What stands below the word when a jelly is peeled. `first` is its shape, if that was never peeled before. */
+export const peeling = (first: MouldId | null): string => (first ? `Your first ${nameOf(first)}, and ×${TUNING.prize}` : `Thin all around pays ×${TUNING.prize}`);
+
 /** What is new about a shape, in the moment in which it was kept. */
 export function newsOf({ mould, what, value }: News): string {
   const name = nameOf(mould);

@@ -2,22 +2,21 @@ import type { MouldId } from "../../core/types";
 import { MM, type GameEvent, type Order, type Spot } from "../contract";
 import type { Records } from "../rules/records";
 import { boxOf } from "../rules/levels";
-import { TUNING } from "../rules/tuning";
 import { Digits } from "./digits";
 import { add } from "./dom";
 import { setLine } from "./letters";
 import { isCalm, play, spring } from "./motion";
-import { pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./places";
+import { nextTo, pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./places";
 import { Beads } from "./beads";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
 import { drawTubes, skinOf, tubeLine, type Tone } from "./tubes";
-import { inMillimetres, newsOf, number, stakes, type Help, type Say } from "./words";
+import { inMillimetres, newsOf, number, peeling, stakes, type Help, type Say } from "./words";
 
 /** Milliseconds: a gain waits beside its number, and flies to the pot. What was kept takes as long to the score. */
 const READ = 330, FLY = 300;
-/** Seconds for which it is told that something was better than ever. */
-const GOLDEN = 2.6;
+/** Seconds for which it is told that something was better than ever, and for which a word stands there that hardly ever comes. */
+const GOLDEN = 2.6, SHOUT = 2.3;
 /** Of the canvas of a gain, in pixels of a phone. */
 const WIDE = 130, HIGH = 44;
 
@@ -38,7 +37,9 @@ export class Hud {
   private grip = 1;
   private shave: Extract<GameEvent, { kind: "shave" }> | null = null;
   private burst: Extract<GameEvent, { kind: "burst" }> | null = null;
+  /** Where numbers may stand, and what stands there already: the score, the button and what the next cut is worth. */
   private area: Area = { left: 0, right: 0, top: 0, bottom: 0 };
+  private taken: readonly Area[] = [];
   /** What is on its way to the pot and to its ring, and the seconds until it is there. */
   private coming: { pot: number; ring: number; wait: number } | null = null;
   private isBest = false;
@@ -52,8 +53,9 @@ export class Hud {
   private hasKept = false;
   /** The burst at hand costs nothing. */
   private isFree = false;
-  /** Seconds for which something else stands below the score. */
+  /** Seconds for which something else stands below the score, and for which there is a word to read. */
   private golden = 0;
+  private loud = 0;
 
   constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, private readonly help: Help, isFinger: () => boolean, onKeep: () => void) {
     this.root = add(parent, "hud");
@@ -91,7 +93,7 @@ export class Hud {
         case "goal":
           this.isFirst = event.number === 1 && this.records.runs === 0;
           this.isFree = false;
-          this.pot.open(this.help.order(this.isFirst), event.times ?? 1);
+          this.pot.open(this.help.order(this.isFirst), event.times ?? 1, this.loud > 0);
           this.thinnest = Infinity;
           this.beads.go(event.number);
           break;
@@ -116,8 +118,8 @@ export class Hud {
           break;
         case "kept":
           this.keep(event);
-          // Somebody who plays for the first time has enough to read.
-          if (event.shapeRecord && event.news && this.records.runs) tell(newsOf({ mould: event.shapeRecord, what: event.news, value: event.news === "pot" ? event.gain : event.thinnest }), event.news === "peeled" ? 3 : 1);
+          // Somebody who plays for the first time has enough to read, and that one was peeled stands there already.
+          if (event.shapeRecord && event.news && event.news !== "peeled" && this.records.runs) tell(newsOf({ mould: event.shapeRecord, what: event.news, value: event.news === "pot" ? event.gain : event.thinnest }), 1);
           break;
         case "record":
           if (event.what === "score") this.isBest = true;
@@ -158,13 +160,15 @@ export class Hud {
     this.pot.frame(dt);
     this.score.frame(dt);
     if (this.golden > 0 && (this.golden -= dt) <= 0) this.plain();
+    this.loud = Math.max(0, this.loud - dt);
   }
 
   /** The window has another size: where numbers may stand is between the score and the pot. */
   fit(): void {
-    const low = shapeOf(innerWidth, innerHeight) === "low", line = this.best.getBoundingClientRect(), pot = this.pot.button.getBoundingClientRect();
-    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 38 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 12 };
-    this.pot.fit(zoomOf(innerWidth, innerHeight));
+    const zoom = zoomOf(innerWidth, innerHeight), low = shapeOf(innerWidth, innerHeight) === "low", line = this.best.getBoundingClientRect(), pot = this.pot.button.getBoundingClientRect(), room = 10 * zoom;
+    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 38 * zoom, bottom: low ? innerHeight - 6 : pot.top - 12 };
+    this.taken = [line, pot, this.pot.worthAt].map(({ left, right, top, bottom }) => ({ left: left - room, right: right + room, top: top - room, bottom: bottom + room }));
+    this.pot.fit(zoom);
   }
 
   private get room(): { width: number; height: number } {
@@ -179,10 +183,14 @@ export class Hud {
     return pixelsOf(at, this.half(), this.room);
   }
 
+  private get jelly(): Oval {
+    const { metre, box } = this;
+    return { ...this.pixels({ x: 0, y: 0 }), wide: box.x * metre, high: box.y * metre };
+  }
+
   /** `from` is the place in the picture that it is about, and `out` the way out of the jelly there. */
   private say(said: Say, skin: number, tone: Tone, from: Point, out: Point): void {
-    const { metre, box } = this, jelly: Oval = { ...this.pixels({ x: 0, y: 0 }), wide: box.x * metre, high: box.y * metre };
-    this.tag.show(said, skin, tone, from, out, this.area, jelly, zoomOf(innerWidth, innerHeight));
+    this.tag.show(said, skin, tone, from, out, this.area, this.jelly, this.taken, zoomOf(innerWidth, innerHeight));
   }
 
   private count({ gain, pot, times, skin, word, need = 0, ring = 0 }: Extract<GameEvent, { kind: "pot" }>): void {
@@ -203,6 +211,10 @@ export class Hud {
     this.pot.multiply(times, gain === 0);
     if (said.isRing) this.pot.flash();
     if (!gain) {
+      // What the cut before has brought may still be on its way.
+      if (this.coming) this.fill(this.coming);
+      this.coming = null;
+      play(this.gain, [{ opacity: 0 }], { duration: 1 });
       this.pot.close(ring);
       // The number says already what to do.
       return this.pot.order(help.order(this.isFirst), true);
@@ -218,11 +230,9 @@ export class Hud {
 
   /** What a cut has brought goes from its number to the pot. */
   private fly(gain: number, pot: number, ring: number): void {
-    const { gain: board, tag: { at } } = this, zoom = zoomOf(innerWidth, innerHeight), to = this.write(`+${gain}`, "honey"), all = READ + FLY;
+    const { gain: board, area } = this, zoom = zoomOf(innerWidth, innerHeight), text = `+${gain}`, to = this.write(text, "honey"), all = READ + FLY;
     if (this.coming) this.fill(this.coming);
-    // Below the number, or beside it where the jelly or the end of the picture is below.
-    const isAside = at.y < this.pixels({ x: 0, y: this.box.y }).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 118 : -118;
-    const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x, y: at.y + 66 * zoom };
+    const from = nextTo(this.tag.box, { width: zoom * (0.25 * setLine(text).width + 18), height: 38 * zoom }, { ...area, bottom: innerHeight }, this.taken, this.jelly);
     const place = ({ x, y }: Point, size: number) => `translate(${x}px, ${y}px) scale(${size * zoom})`, bend = { x: (from.x + to.x) / 2 + 0.2 * (from.x - to.x), y: Math.min(from.y, to.y) + 0.35 * Math.abs(to.y - from.y) };
     play(board, [
       { transform: place(from, 0.6), opacity: 0 }, { transform: place(from, 1), opacity: 1, offset: 90 / all }, { transform: place(from, 1), opacity: 1, offset: READ / all, easing: "ease-in" },
@@ -236,7 +246,7 @@ export class Hud {
     this.pot.close(ring);
   }
 
-  private keep({ gain, score, peeled, thinnest }: Extract<GameEvent, { kind: "kept" }>): void {
+  private keep({ gain, score, peeled, thinnest, news, shapeRecord }: Extract<GameEvent, { kind: "kept" }>): void {
     this.coming = null;
     this.keptThin = Math.min(this.keptThin, thinnest);
     this.hasKept = true;
@@ -249,14 +259,15 @@ export class Hud {
     if (!isCalm()) play(this.thread, [{ transform: "translateY(100%) scaleY(0)" }, { transform: "none", offset: 0.45, easing: "ease-out" }, { transform: "scaleY(0)" }], { duration: 460 });
     this.score.roll(score, 0.5);
     if (!isCalm()) play(this.score.root, spring((p) => ({ transform: `scale(${1 + (0.12 + 0.1 * Math.min(1, gain / 2000)) * (1 - p)})` }), 1.8), { duration: 700, delay: 190 });
-    if (peeled) this.shout("peeled", `Thin all around pays ×${TUNING.prize}`);
+    if (peeled) this.shout("peeled", peeling(news === "peeled" ? shapeRecord! : null));
   }
 
   /** For what hardly ever happens: a word in our letters, or none, and below it what it means. */
   private shout(word: string, text: string, delay = 0): void {
     this.word.replaceChildren(...(word ? [tubeLine(word, 1.4, 8)] : []));
     add(this.word, "", "p", text);
-    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.1 }, { opacity: 1, transform: "none", offset: 0.85 }, { opacity: 0, transform: "none" }], { duration: 2300, delay });
+    play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.1 }, { opacity: 1, transform: "none", offset: 0.85 }, { opacity: 0, transform: "none" }], { duration: 1000 * SHOUT, delay });
+    this.loud = SHOUT + delay / 1000;
   }
 
   /** What was in the pot falls out of it. */
