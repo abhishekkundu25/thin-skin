@@ -20,7 +20,6 @@ uniform vec3 uForward;
 uniform vec3 uRayX;
 uniform vec3 uRayY;
 uniform float uFocusZ;
-uniform float uClock;
 uniform bool uFine; // whether there is time for what is small
 uniform float uShine; // how much brighter than usual honey shows through thin skin
 uniform float uGrip; // so many millimetres of skin show like one

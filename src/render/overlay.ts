@@ -66,8 +66,6 @@ export class Overlay {
   readonly aim = new THREE.Vector4();
   reached = 0;
   aimed = 0;
-  /** How strongly the way of the finger shows. */
-  glow = 1;
   /** How strongly the goal shows, and from 0 to 1 whether it has just been met. */
   goal = 0;
   met = 0;
@@ -88,7 +86,7 @@ export class Overlay {
   constructor(half: THREE.Vector2, seen: THREE.Texture, hanging: THREE.IUniform<number>) {
     this.uniforms = {
       uHalf: { value: half }, uTime: { value: 0 }, uBenchTime: { value: 0 }, uPoint: { value: 0.01 }, uFrontRest: { value: seen }, uFaceCore: hanging,
-      uAim: { value: this.aim }, uReached: { value: 0 }, uAimed: { value: 0 }, uTrail: { value: 1 }, uGoal: { value: 0 }, uMet: { value: 0 },
+      uAim: { value: this.aim }, uReached: { value: 0 }, uAimed: { value: 0 }, uGoal: { value: 0 }, uMet: { value: 0 },
     };
     const over = { uniforms: this.uniforms, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide } as const;
     const band = (buffer: THREE.InterleavedBuffer, count: number): THREE.BufferGeometry => {
@@ -153,12 +151,11 @@ export class Overlay {
 
   /** Whether there is anything to draw. */
   prepare(): boolean {
-    const { uTime, uBenchTime, uReached, uAimed, uTrail, uGoal, uMet } = this.uniforms;
+    const { uTime, uBenchTime, uReached, uAimed, uGoal, uMet } = this.uniforms;
     uTime.value = this.time;
     uBenchTime.value = this.benchTime;
     uReached.value = this.reached;
     uAimed.value = this.aimed;
-    uTrail.value = this.glow;
     uGoal.value = this.goal;
     uMet.value = this.met;
     this.blade.visible = this.aimed > 0.005;

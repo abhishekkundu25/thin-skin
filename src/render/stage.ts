@@ -70,7 +70,6 @@ export interface Mood {
 }
 
 export interface Stage {
-  readonly camera: THREE.PerspectiveCamera;
   readonly mood: Mood;
   /** What is drawn over the picture: the blade, the goal and all that sparks. */
   readonly overlay: Overlay;
@@ -160,7 +159,7 @@ const MARCH = 40;
 /** Places on a line of sight at which is looked whether there still is honey in an open pocket. */
 const LOOKS = 10;
 /** Every so many vertices tell where in the picture there is jelly. */
-const SKIPS = 24;
+const SKIPS = 8;
 /** For all jelly at once, so that no buffer has to grow while somebody plays. */
 const ROOM = { vertices: 90_000, indices: 540_000 };
 const NOTHING_IN_FRONT = 100;
@@ -299,7 +298,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       const near = eye / (eye - z), u = (x * near) / half.x, v = (y * near) / half.y, wide = room / half.x, high = room / half.y;
       corners.set(Math.min(corners.x, u - wide), Math.min(corners.y, v - high), Math.max(corners.z, u + wide), Math.max(corners.w, v + high));
     };
-    for (const { position } of bodies.values()) for (let i = 0; i < position.length; i += 3 * SKIPS) reach(position[i]!, position[i + 1]!, position[i + 2]!, 0.25);
+    for (const { position } of bodies.values()) for (let i = 0; i < position.length; i += 3 * SKIPS) reach(position[i]!, position[i + 1]!, position[i + 2]!, 0.35);
     const { min, max } = flow.bounds;
     if (flow.mesh.visible) for (const z of [min.z, max.z]) reach(min.x, min.y, z, 0.1), reach(max.x, max.y, z, 0.1);
   }
@@ -547,7 +546,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   sendAll();
 
   return {
-    camera, mood, overlay, half, resize, removeBody, render, start, change,
+    mood, overlay, half, resize, removeBody, render, start, change,
     get isAlive() {
       return isAlive;
     },

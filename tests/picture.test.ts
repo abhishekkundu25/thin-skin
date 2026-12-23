@@ -129,7 +129,7 @@ function setup() {
     clock: 0, dust: 0, lamp: 1, shine: 1, grip: 1, dare: 0, beat: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
     glows: [0, 1, 2].map(() => ({ at: new THREE.Vector3(), color: new THREE.Color(0) })), fresh: { way: new THREE.Vector2(1, 0), run: 0, running: 0, around: 0, glinting: 0 },
   };
-  const lights: LightOptions[] = [], overlay = { time: 0, benchTime: 0, aim: new THREE.Vector4(), reached: 0, aimed: 0, glow: 1, goal: 0, met: 0, trail: 0, setTrail(_: Float32Array, count: number) { this.trail = count; }, add: (light: LightOptions) => void lights.push(light) };
+  const lights: LightOptions[] = [], overlay = { time: 0, benchTime: 0, aim: new THREE.Vector4(), reached: 0, aimed: 0, goal: 0, met: 0, trail: 0, setTrail(_: Float32Array, count: number) { this.trail = count; }, add: (light: LightOptions) => void lights.push(light) };
   const bench: { time: number; aim: { from: Spot; to: Spot } | null } = { time: 0, aim: null };
   const picture = createPicture({ mood, overlay, half: new THREE.Vector2(7.2, 4.5) } as never, bench);
   const go = (seconds: number, ...events: GameEvent[]) => {
