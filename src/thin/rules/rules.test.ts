@@ -175,7 +175,8 @@ describe("a run", () => {
     for (let i = 5; i < lines.length; i++) expect(lines[i]!).toBeLessThan(lines[i - 5]!);
     for (let i = 4; i < lines.length; i += 5) expect(lines[i]!).toBeGreaterThan(1.2 * lines[i - 1]!);
     expect(lines.at(-1)!).toBeGreaterThan(0.5);
-    expect(one.last("heat")!.level).toBeGreaterThan(0.8);
+    // Three cuts and a jelly each time.
+    expect(one.last("heat")!.level).toBeCloseTo((24 * (3 * TUNING.heat.cut + TUNING.heat.keep)) / TUNING.heat.full);
   });
 
   it("starts with the first cut, and is the same for the same seed", () => {
