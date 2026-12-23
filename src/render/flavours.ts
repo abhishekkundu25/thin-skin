@@ -216,8 +216,20 @@ const SWEETS: readonly Flavour[] = [
   laid("medusa", "Moon jelly", "#c08cf0", "blueberry", [NIGHT, NIGHT, NIGHT, NEBULA, NEBULA, ROSE, SKY, SKY], bell),
 ];
 
+const clear = (id: string, name: string, swatch: string, absorb: Rgb): Flavour => ({ id, name, swatch, absorb, scatter: [0.05, 0.05, 0.05], haze: 0.2, bubbles: 0.05, anisotropy: 0.6 });
+
+/** Those of Thin Skin, through which one sees the honey. What is cool sets it off best. */
+const CLEAR: readonly Flavour[] = [
+  clear("glass", "Clear", "#dfe9ec", [0.10, 0.05, 0.045]),
+  clear("rose", "Rose", "#f0a9b8", [0.03, 0.26, 0.15]),
+  clear("mint", "Mint", "#9fdcc4", [0.28, 0.045, 0.14]),
+  clear("lilac", "Lilac", "#b9aee6", [0.15, 0.24, 0.03]),
+  clear("sea", "Sea", "#8fcfe0", [0.31, 0.10, 0.04]),
+  clear("smoke", "Smoke", "#8f8a86", [0.24, 0.25, 0.27]),
+];
+
 /** What the jelly itself can be made of. */
-export const FLAVOURS: readonly Flavour[] = [...SOLID, ...FRUITS, ...SWEETS];
+export const FLAVOURS: readonly Flavour[] = [...SOLID, ...FRUITS, ...SWEETS, ...CLEAR];
 
 /** Those of one colour. */
 export const PLAIN: readonly Flavour[] = FLAVOURS.filter(({ pattern }) => !pattern);
@@ -233,7 +245,7 @@ export const LIQUIDS: readonly Flavour[] = [
 export const HAZARD: Flavour = { id: "hazard", name: "Burr", swatch: "#ff4a1c", absorb: [9, 9, 9], scatter: [0, 0, 0], haze: 0, bubbles: 0, anisotropy: 0 };
 
 /** Everything that the shaders know by number. */
-export const MEDIA: readonly Flavour[] = [...FLAVOURS, HAZARD, ...LIQUIDS];
+export const MEDIA: readonly Flavour[] = [...SOLID, ...FRUITS, ...SWEETS, HAZARD, ...LIQUIDS, ...CLEAR];
 export const PATTERNS: readonly Pattern[] = MEDIA.flatMap(({ pattern }) => pattern ?? []);
 
 export const juiceIndex = (flavour: Flavour): number => mediumIndex(MEDIA.find(({ id }) => id === flavour.juice) ?? flavour);

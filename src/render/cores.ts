@@ -3,6 +3,7 @@ import type { MouldId } from "../core/types";
 import { CORES, MOST_BLOBS } from "../geometry/core";
 import type { PocketView } from "../liquid";
 import type { Grid } from "../liquid/inside";
+import { MM } from "../thin/contract";
 import { mediumIndex, type Flavour } from "./flavours";
 import type { Grain } from "./media";
 
@@ -113,6 +114,8 @@ export class Cores {
       const q = bent.premultiply(back).multiply(turn).elements;
       air[0] = q[0]!, air[1] = q[4]!, air[2] = q[8]!;
       air[4] = q[1]!, air[5] = q[5]!, air[6] = q[2]!;
+      // Millimetres in a unit at rest.
+      air[14] = (MM * Math.cbrt(Math.abs(pose.turn.determinant()))) / scale;
       const place = inside && (known.get(inside) ?? used);
       air[3] = inside && place! + inside.share.length <= MOST_CORNERS ? place! : -1;
       if (!inside || air[3] < 0) continue;

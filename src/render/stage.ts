@@ -1,0 +1,440 @@
+import * as THREE from "three";
+import type { Liquids } from "../liquid";
+import type { BodyShape, DeformedSurface } from "../core/types";
+import { Governor } from "../app/governor";
+import { BakedCube } from "./cube";
+import { Cores } from "./cores";
+import { lookThrough } from "./eye";
+import { LIQUIDS, MEDIA, mediumIndex } from "./flavours";
+import { Herd } from "./herd";
+import type { Look } from "./look";
+import { clear, drawsFloats, floatTarget, screenMesh, ScreenPass, screenShader, shader, type Uniforms } from "./passes";
+import { Skin } from "./skin";
+import { seenThrough } from "./clear";
+import pocketsChunk from "./shaders/pockets.glsl?raw";
+import toneChunk from "./shaders/air/tone.glsl?raw";
+import faceChunk from "./shaders/lamp/face.glsl?raw";
+import formChunk from "./shaders/lamp/form.glsl?raw";
+import facesVertex from "./shaders/lamp/faces.vert.glsl?raw";
+import facesFragment from "./shaders/lamp/faces.frag.glsl?raw";
+import honeyChunk from "./shaders/lamp/honey.glsl?raw";
+import lightChunk from "./shaders/lamp/light.glsl?raw";
+import jellyFragment from "./shaders/lamp/jelly.frag.glsl?raw";
+import roomFragment from "./shaders/lamp/room.frag.glsl?raw";
+import wallFragment from "./shaders/lamp/wall.frag.glsl?raw";
+import dustVertex from "./shaders/lamp/dust.vert.glsl?raw";
+import dustFragment from "./shaders/lamp/dust.frag.glsl?raw";
+import bloomFragment from "./shaders/air/bloom.frag.glsl?raw";
+import bloomUpFragment from "./shaders/air/bloomup.frag.glsl?raw";
+import developFragment from "./shaders/lamp/develop.frag.glsl?raw";
+
+/** How the room feels. Whoever turns what happens into light sets it, and the picture follows. */
+export interface Mood {
+  /** Real seconds, for light that moves by itself, and those of the bench, in which dust drifts. */
+  clock: number;
+  dust: number;
+  /** How bright the lamp is: 1 as usual, 0 in the dark. */
+  lamp: number;
+  /** Where the eye has gone, in metres. Only what is behind the jelly follows it, because the blade cuts as if it stood still. */
+  readonly eye: THREE.Vector2;
+  /** What the honey throws on the bench below. */
+  readonly spill: THREE.Color;
+  /** Small lights that jelly catches: the tip of the blade, the last cut, and honey that runs out. */
+  readonly glows: readonly { readonly at: THREE.Vector3; readonly color: THREE.Color }[];
+}
+
+export interface Stage {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly mood: Mood;
+  /** Half of the picture in the plane of the blade, in metres. */
+  readonly half: THREE.Vector2;
+  /**
+   * Waits until the browser has compiled what the first picture needs, without holding up the page, and draws it once. The
+   * full jelly takes much longer on Windows, so where that is so the simple one is shown until `change`.
+   */
+  start(): Promise<void>;
+  /** Changes over to the full jelly if that is there by now. The first use can take a moment, so call it when nobody plays. */
+  change(): void;
+  /** Whether there is a GPU. Without one `render` does nothing. It comes back by itself, with everything in its place, or never. */
+  readonly isAlive: boolean;
+  /** Whether it stays with the simple jelly, because the GPU was lost over the full one or there is none. */
+  readonly isPlain: boolean;
+  resize(width: number, height: number, pixelRatio: number): void;
+  addBody(id: number, shape: BodyShape, surface: DeformedSurface, look: Look): void;
+  /** Its surface has changed. */
+  updateBody(id: number): void;
+  removeBody(id: number): void;
+  setLiquids(liquids: Pick<Liquids, "version" | "film" | "drops" | "viewOf" | "thermostat"> & { coarse: boolean }): void;
+  /** One of the DETAILS, or null to let the frame rate choose. Takes effect at once. */
+  setQuality(quality: number | null): void;
+  /** `dt` is real time. The picture gets simpler when `gap`, the seconds since the last one, is too long too often. */
+  render(dt: number, gap?: number): void;
+  dispose(): void;
+}
+
+/** What a quality spends. Nothing here may be baked into a shader, or switching would stall while it compiles. */
+interface Detail {
+  /** Of the picture in which jelly is drawn, relative to the screen. The blade always has all of it. */
+  readonly scale: number;
+  /** Whether there is time for what is small. */
+  readonly fine: boolean;
+  /** Whether jelly behind jelly is drawn. */
+  readonly deep: boolean;
+  /** Whether the surface of loose honey has fewer triangles. */
+  readonly coarse: boolean;
+}
+
+/** From best looking to fastest. */
+const DETAILS: readonly Detail[] = [
+  { scale: 1, fine: true, deep: true, coarse: false },
+  { scale: 0.8, fine: true, deep: true, coarse: false },
+  { scale: 0.66, fine: false, deep: true, coarse: false },
+  { scale: 0.52, fine: false, deep: true, coarse: true },
+  { scale: 0.42, fine: false, deep: false, coarse: true },
+];
+/** So many milliseconds it waits for the full jelly. If that is not there by then, the simple one is compiled as well, to begin with. */
+const SOON = 500;
+/** The name of the programs of the full jelly. */
+const FULL = "full jelly";
+/** If the GPU is lost within so many milliseconds after the change to the full jelly, that was the reason. */
+const BLAME = 5000;
+/** Between two looks at whether a program is there. */
+const LOOK = 10;
+/** Names of GPUs that are none. The processor draws everything there. */
+const NO_GPU = /SwiftShader|llvmpipe|softpipe|Basic Render/i;
+/** Seconds of late frames until the picture gets simpler. Nobody may play a jerky game for longer. */
+const PATIENCE = 0.6;
+/** More pixels than this for each one of the page cannot be seen. */
+const MOST_RATIO = 2, MOST_PIXELS = 4.2e6;
+const LAMPS = 3, DUST = 90;
+/** Steps along a line of sight through the honey. */
+const MARCH = 40;
+/** For all jelly at once, so that no buffer has to grow while somebody plays. */
+const ROOM = { vertices: 90_000, indices: 540_000 };
+const NOTHING_IN_FRONT = 100;
+/** What is seen from the eye across the picture, and at least so much from side to side. */
+const VERTICAL_FOV = 28, MIN_HORIZONTAL_TANGENT = 0.225;
+/** The lamp stands behind and above. The same is in room.frag.glsl. */
+const TO_LAMP = new THREE.Vector3(-0.16, 0.42, -1).normalize();
+
+/** Jelly and honey in front of a lamp at night, seen from `eye` metres before the plane in which the blade moves. `isPlain` tells that the full jelly has been too much here before. */
+export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = false): Stage {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
+  if (!drawsFloats(renderer)) throw new Error("This GPU cannot draw the jelly");
+  renderer.autoClear = false;
+  const camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.2, 60);
+  camera.position.set(0, 0, eye);
+
+  const room = new BakedCube(256, roomFragment);
+  const mood: Mood = {
+    clock: 0, dust: 0, lamp: 1, eye: new THREE.Vector2(), spill: new THREE.Color(0),
+    glows: Array.from({ length: LAMPS }, () => ({ at: new THREE.Vector3(0, 0, 1), color: new THREE.Color(0) })),
+  };
+  const cores = new Cores(), flow = new Skin(LIQUIDS.map(mediumIndex)), herd = new Herd(ROOM), bodies = new Map<number, DeformedSurface>();
+  const jelly = new THREE.Scene();
+  jelly.matrixWorldAutoUpdate = false;
+  jelly.add(flow.mesh, herd.mesh);
+  let liquids: Parameters<Stage["setLiquids"]>[0] | null = null, shownLiquid = -1, moved = true, detail = DETAILS[0]!;
+  let screen: Parameters<Stage["resize"]> = [1, 1, 1];
+
+  const half = new THREE.Vector2(1, 1);
+  /** Phones begin a step lower. Nobody can see that at arm's length, and it spares them the first late frames. */
+  const governor = new Governor(DETAILS, PATIENCE, matchMedia("(pointer: coarse)").matches ? 1 : 0);
+  let isFree = true;
+  const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const, bytes = { type: THREE.UnsignedByteType } as const;
+  const faces = () => floatTarget(1, 1, { depthBuffer: true, count: 2, ...nearest });
+  /** The first two faces that a line of sight meets, and those of the jelly behind them at half the size. */
+  const layers = [0, 1].map(() => ({ front: faces(), back: faces() }));
+  const behind = floatTarget(1, 1), picture = floatTarget(1, 1, bytes);
+  /** From a quarter of the size on. */
+  const bloom = Array.from({ length: 4 }, () => floatTarget(1, 1));
+
+  const nothing = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  nothing.needsUpdate = true;
+
+  const seen = MEDIA.map(seenThrough), vectors = (pick: "absorb" | "scatter") => seen.map((dye) => new THREE.Vector3(...dye[pick]));
+  const shared = {
+    uAbsorb: { value: vectors("absorb") }, uScatter: { value: vectors("scatter") },
+    uHalf: { value: half }, uDrift: { value: mood.eye }, uSpill: { value: mood.spill },
+    uClock: { value: 0 }, uDust: { value: 0 }, uLamp: { value: 1 },
+    uRoom: { value: room.target.texture }, uToLamp: { value: TO_LAMP },
+    uGlowAt: { value: mood.glows.map(({ at }) => at) }, uGlow: { value: mood.glows.map(({ color }) => color) },
+    uAura: { value: bloom[3]!.texture }, uFine: { value: true },
+    uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
+    uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uFocusZ: { value: eye },
+  } satisfies Uniforms;
+
+  const add = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false } as const;
+  const backdrop = new THREE.Scene(), wall = screenMesh(screenShader(wallFragment, shared));
+  const squares = new THREE.InstancedBufferGeometry();
+  squares.setDrawRange(0, 6);
+  squares.setIndex([0, 1, 2, 2, 1, 3]);
+  squares.instanceCount = DUST;
+  const dust = new THREE.Mesh(squares, shader({ vertex: dustVertex, fragment: dustFragment, uniforms: shared, ...add }));
+  dust.frustumCulled = false;
+  wall.renderOrder = -1;
+  backdrop.add(wall, dust);
+
+  const peeling = { ...shared, uPrevious: { value: null as THREE.Texture | null }, uPreviousRest: { value: null as THREE.Texture | null }, uPreviousScale: { value: new THREE.Vector2() } };
+  const surface = (defines: Record<string, number>, side: THREE.Side) => shader({ vertex: facesVertex, fragment: [pocketsChunk, faceChunk, formChunk, facesFragment].join("\n"), uniforms: peeling, defines, side, blocks: [cores.block] });
+  const firstFront = surface({ FRONT: 1 }, THREE.FrontSide), nextFront = surface({ FRONT: 1, BEHIND: 1 }, THREE.FrontSide), nextBack = surface({ BEHIND: 1 }, THREE.BackSide);
+
+  const jellyShader = [pocketsChunk, lightChunk, toneChunk, faceChunk, formChunk, honeyChunk, jellyFragment].join("\n");
+  /** The full jelly, and the simple one that compiles quickly. */
+  const [shades, simple] = ([{}, { PLAIN: 1 }] as Record<string, number>[]).map((defines) => layers.map(({ front, back }, i) => new ScreenPass(jellyShader, {
+    ...shared, uFront: { value: front.textures[0] }, uFrontRest: { value: front.textures[1] }, uBack: { value: back.textures[0] }, uBackRest: { value: back.textures[1] },
+    // Behind the second layer is only the room, which cannot be read while it is drawn on. The lights around are enough.
+    uScene: { value: i === 0 ? behind.texture : nothing },
+  }, { LAMPS, MARCH, ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
+  const bloomDown = new ScreenPass(bloomFragment, { uSource: { value: null }, uFirst: { value: false } });
+  const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
+  Object.assign(bloomUp.material, add);
+  const develop = new ScreenPass(developFragment, { uSource: { value: picture.texture }, uBloom: { value: bloom[0]!.texture } });
+
+  function resize(width: number, height: number, wantedRatio: number): void {
+    screen = [width, height, wantedRatio];
+    const ratio = Math.min(Math.max(wantedRatio, 1), MOST_RATIO, Math.sqrt(MOST_PIXELS / (width * height)));
+    const wide = Math.max(1, Math.round(width * ratio)), high = Math.max(1, Math.round(height * ratio));
+    if (canvas.width !== wide || canvas.height !== high) renderer.setSize(wide, high, false);
+    Object.assign(canvas.style, { width: `${width}px`, height: `${height}px` });
+    camera.aspect = width / height;
+    const tangent = Math.max(Math.tan(THREE.MathUtils.degToRad(VERTICAL_FOV / 2)), MIN_HORIZONTAL_TANGENT / camera.aspect);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tangent));
+    half.set(eye * tangent * camera.aspect, eye * tangent);
+    lookThrough(half, camera, 0, 0, eye);
+    shared.uRayX.value.set(half.x / eye, 0, 0);
+    shared.uRayY.value.set(0, half.y / eye, 0);
+    shared.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+
+    const w = Math.max(2, Math.round(wide * detail.scale)), h = Math.max(2, Math.round(high * detail.scale)), hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
+    for (const target of [layers[0]!.front, layers[0]!.back, picture]) target.setSize(w, h);
+    for (const target of [layers[1]!.front, layers[1]!.back, behind]) target.setSize(hw, hh);
+    bloom.forEach((target, i) => target.setSize(Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2))));
+  }
+
+  function peel(target: THREE.WebGLRenderTarget, previous: THREE.WebGLRenderTarget | null, material: THREE.Material, empty: number): void {
+    peeling.uPrevious.value = previous?.textures[0] ?? null;
+    peeling.uPreviousRest.value = previous?.textures[1] ?? null;
+    if (previous) peeling.uPreviousScale.value.set(previous.width / target.width, previous.height / target.height);
+    clear(renderer, target, empty);
+    jelly.overrideMaterial = material;
+    renderer.render(jelly, camera);
+  }
+
+  function showLiquid(): void {
+    if (!liquids || liquids.version === shownLiquid) return;
+    const all = liquids, { version, film, thermostat, coarse } = all, start = thermostat ? performance.now() : 0;
+    shownLiquid = version;
+    cores.update((id) => all.viewOf(id));
+    if (film) flow.place(film, true);
+    else {
+      flow.show(all.drops, bodies.values(), coarse, true);
+      thermostat?.drew(performance.now() - start);
+    }
+  }
+
+  function apply(step: Detail): void {
+    detail = step;
+    shared.uFine.value = step.fine;
+    if (liquids) liquids.coarse = step.coarse;
+    shownLiquid = -1;
+    resize(...screen);
+  }
+
+  function render(_dt: number, gap = _dt): void {
+    if (!isAlive) return;
+    // Late because of the liquid is not late because of the picture.
+    if (isFree && governor.watch(gap, liquids?.thermostat?.isOver)) apply(governor.quality);
+    showLiquid();
+    if (moved) {
+      herd.update();
+      moved = false;
+    }
+    shared.uClock.value = mood.clock;
+    shared.uDust.value = mood.dust;
+    shared.uLamp.value = mood.lamp;
+    const [first, second] = layers as [typeof layers[0], typeof layers[0]];
+    peel(first.front, null, firstFront, NOTHING_IN_FRONT);
+    peel(first.back, first.front, nextBack, -NOTHING_IN_FRONT);
+    if (detail.deep) {
+      peel(second.front, first.back, nextFront, NOTHING_IN_FRONT);
+      peel(second.back, second.front, nextBack, -NOTHING_IN_FRONT);
+    }
+    jelly.overrideMaterial = null;
+    renderer.setRenderTarget(behind);
+    renderer.render(backdrop, camera);
+    const [ahead, beyond] = isFull ? shades : simple;
+    if (detail.deep) beyond!.draw(renderer, behind);
+    ahead!.draw(renderer, picture);
+    let from = picture;
+    for (const target of bloom) {
+      bloomDown.uniforms.uSource!.value = from.texture;
+      bloomDown.uniforms.uFirst!.value = from === picture;
+      bloomDown.draw(renderer, target);
+      from = target;
+    }
+    for (let i = bloom.length - 1; i > 0; i--) {
+      bloomUp.uniforms.uSource!.value = bloom[i]!.texture;
+      bloomUp.draw(renderer, bloom[i - 1]!);
+    }
+    develop.draw(renderer, null);
+  }
+
+  /** The first use of a shader waits until it is compiled. So all are sent off before anything is drawn. */
+  function send(drawing: () => void): void {
+    const { render: draw } = renderer;
+    renderer.render = (scene, view) => {
+      const { overrideMaterial } = scene as THREE.Scene, own = new Map<THREE.Mesh, THREE.Mesh["material"]>();
+      if (overrideMaterial) (scene as THREE.Scene).traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.material) own.set(mesh, mesh.material), (mesh.material = overrideMaterial);
+      });
+      renderer.compile(scene, view);
+      for (const [mesh, material] of own) mesh.material = material;
+    };
+    drawing();
+    renderer.render = draw;
+    renderer.getContext().flush();
+  }
+
+  type Program = { readonly name: string; isReady(): boolean };
+  const programs = () => [...(renderer.info.programs as unknown as Program[])];
+  for (const { material } of shades) material.name = FULL;
+  let sent = 0;
+  let isAlive = false, isThere = false, isFull = false, fullSince = 0;
+  /** Grows when the GPU is lost, so that whoever waited for the one before stops. */
+  let life = 0;
+
+  /** Sends what a picture needs, with the full jelly or with the simple one. */
+  function sendWith(full: boolean): void {
+    // Everything has to be sent, but nothing is there yet to be drawn.
+    isAlive = true;
+    isFull = full;
+    send(() => {
+      room.draw(renderer);
+      render(0);
+    });
+    isAlive = isFull = false;
+  }
+
+  function sendAll(): void {
+    sent = performance.now();
+    sendWith(!isPlain);
+  }
+
+  /** Whoever asks for a program that is not there yet holds up the GPU for all pages, and Chrome ends it after some seconds of that. */
+  async function until(list: readonly Program[], patience = Infinity): Promise<boolean> {
+    const now = life, gl = renderer.getContext();
+    while (!list.every((one) => one.isReady())) {
+      if (now !== life || gl.isContextLost() || performance.now() - sent > patience) return false;
+      await new Promise((done) => setTimeout(done, LOOK));
+    }
+    return now === life && !gl.isContextLost();
+  }
+
+  async function start(): Promise<void> {
+    const now = life, all = programs();
+    const isQuick = !isPlain && (await until(all, SOON));
+    if (now !== life) return;
+    if (!isQuick) {
+      if (!isPlain) sendWith(false);
+      if (!(await until(programs().filter(({ name }) => name !== FULL)))) return;
+    }
+    isAlive = true;
+    isThere = isFull = isQuick;
+    fullSince = performance.now();
+    room.draw(renderer);
+    warmUp();
+    shownLiquid = -1;
+    if (!isQuick && !isPlain) void until(all).then((ready) => (isThere = ready));
+  }
+
+  function change(): void {
+    if (isFull || !isThere || isPlain) return;
+    isFull = true;
+    fullSince = performance.now();
+  }
+
+  const lose = (): void => {
+    if (isFull && performance.now() - fullSince < BLAME) isPlain = true;
+    life++;
+    isAlive = isThere = isFull = false;
+  };
+  // A phone takes the GPU away from a page that was in the background. three.js sends everything again but what was drawn only once.
+  const restore = (): void => {
+    sendAll();
+    void start();
+  };
+  canvas.addEventListener("webglcontextlost", lose);
+  canvas.addEventListener("webglcontextrestored", restore);
+
+  function warmUp(): void {
+    // Without the liquid of the game. Its first picture leaves out numbers of the blocks that three.js must have seen once.
+    const given = liquids;
+    liquids = null;
+    cores.sendAll();
+    render(0);
+    liquids = given;
+  }
+
+  function removeBody(id: number): void {
+    if (!bodies.delete(id)) return;
+    herd.remove(id);
+    cores.remove(id);
+    moved = true;
+  }
+
+  apply(governor.quality);
+  const name = renderer.getContext().getExtension("WEBGL_debug_renderer_info");
+  isPlain ||= name !== null && NO_GPU.test(String(renderer.getContext().getParameter(name.UNMASKED_RENDERER_WEBGL)));
+  sendAll();
+
+  return {
+    camera, mood, half, resize, removeBody, render, start, change,
+    get isAlive() {
+      return isAlive;
+    },
+    get isPlain() {
+      return isPlain;
+    },
+    addBody(id, shape, deformed, { flavour, filling, mould }) {
+      removeBody(id);
+      const { kind, rest, indices } = shape.surface, { position, normal } = deformed, medium = mediumIndex(flavour);
+      const core = filling && mould ? cores.add(id, mould, STRAIGHT, filling, medium) : 0, base = core > 0 ? 1025 + 4 * (core - 1) : 1 + 4 * medium;
+      shownLiquid = -1;
+      herd.add(id, { position, normal, rest, code: Float32Array.from(kind, (k) => base + k), gap: new Float32Array(kind.length), indices });
+      bodies.set(id, deformed);
+      moved = true;
+    },
+    updateBody(id) {
+      if (!bodies.has(id)) return;
+      herd.move(id);
+      moved = true;
+    },
+    setLiquids(all) {
+      liquids = all;
+      all.coarse = detail.coarse;
+      shownLiquid = -1;
+    },
+    setQuality(quality) {
+      isFree = quality === null;
+      apply(quality === null ? governor.quality : DETAILS[quality]!);
+    },
+    dispose() {
+      lose();
+      canvas.removeEventListener("webglcontextlost", lose);
+      canvas.removeEventListener("webglcontextrestored", restore);
+      herd.dispose();
+      for (const mesh of [flow.mesh, wall, dust]) mesh.geometry.dispose();
+      for (const { material } of [wall, dust]) (material as THREE.Material).dispose();
+      for (const material of [firstFront, nextFront, nextBack]) material.dispose();
+      for (const pass of [...shades, ...simple, room, bloomDown, bloomUp, develop]) pass.dispose();
+      for (const target of [behind, picture, ...bloom, ...layers.flatMap(({ front, back }) => [front, back])]) target.dispose();
+      nothing.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+/** The space of the pocket is that of the mould. */
+const STRAIGHT = { middle: [0, 0, 0], scale: 1, taper: 0 } as const;
