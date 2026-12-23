@@ -165,8 +165,8 @@ vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float f
     body = mix(body, roomAt(reflect(view, wall), 1.0), 0.8 * fresnel(across, isOpen ? 1.4 : 1.14));
     // At its edge light goes astray, which is dark, and tells the edge from anything bright behind it.
     body *= 1.0 - 0.55 * exp(-pow(honey.beside / 0.045, 2.0));
-    // The jelly in front of it takes some of its light.
-    light = mix(light, body * exp(-(dye + cloud) * honey.enter) + haze * (1.0 - exp(-cloud * honey.enter)), cover);
+    // The jelly in front of it takes some of its light, but less than it would, so that honey is honey in any flavour.
+    light = mix(light, body * exp(-(0.4 * dye + cloud) * honey.enter) + haze * (1.0 - exp(-cloud * honey.enter)), cover);
   }
   // The edge by which the hand aims shows on whatever is behind it: a bright hair just inside of it and a dark one outside.
   float hair = line / uHair, sure = 1.0 - 0.75 * hollow;
@@ -230,6 +230,8 @@ void main() {
     vec3 haze = 0.5 * roomAt(normalize(view + 0.4 * normal), 5.0) + 0.3 * roomAt(vec3(0.0, 1.0, 0.0), 5.0) + glowsAt(point + 0.4 * chord * view);
     vec3 through = exp(-(dye + cloud) * chord);
     light = beyond * through + haze * (1.0 - exp(-cloud * chord));
+    // The lamp is so warm that a cool flavour would hardly show in it, so it has a little light of its own.
+    light += 0.055 * uLamp * (exp(-5.0 * dye) - min(min(exp(-5.0 * dye.r), exp(-5.0 * dye.g)), exp(-5.0 * dye.b))) * (1.0 - exp(-0.9 * chord));
 
     if (core >= 0) {
       openCore(core);

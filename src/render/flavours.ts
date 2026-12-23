@@ -221,11 +221,11 @@ const clear = (id: string, name: string, swatch: string, absorb: Rgb): Flavour =
 /** Those of Thin Skin, through which one sees the honey. What is cool sets it off best. */
 const CLEAR: readonly Flavour[] = [
   clear("glass", "Clear", "#dfe9ec", [0.10, 0.05, 0.045]),
-  clear("rose", "Rose", "#f0a9b8", [0.03, 0.26, 0.15]),
-  clear("mint", "Mint", "#9fdcc4", [0.28, 0.045, 0.14]),
-  clear("lilac", "Lilac", "#b9aee6", [0.15, 0.24, 0.03]),
-  clear("sea", "Sea", "#8fcfe0", [0.31, 0.10, 0.04]),
-  clear("smoke", "Smoke", "#8f8a86", [0.24, 0.25, 0.27]),
+  clear("rose", "Rose", "#f0a9b8", [0.03, 0.44, 0.22]),
+  clear("mint", "Mint", "#9fdcc4", [0.48, 0.05, 0.20]),
+  clear("lilac", "Lilac", "#b9aee6", [0.22, 0.42, 0.03]),
+  clear("sea", "Sea", "#8fcfe0", [0.60, 0.13, 0.04]),
+  clear("smoke", "Smoke", "#8f8a86", [0.30, 0.32, 0.36]),
 ];
 
 /** What the jelly itself can be made of. */

@@ -93,10 +93,10 @@ describe("what one looks through", () => {
   it("lets one see the honey through any flavour", () => {
     for (const flavour of FLAVOURS) {
       const { absorb, scatter } = seenThrough(flavour);
-      expect(Math.max(...absorb)).toBeLessThanOrEqual(0.34 + 1e-9);
+      expect(Math.max(...absorb)).toBeLessThanOrEqual(0.6 + 1e-9);
       expect(Math.max(...scatter)).toBeLessThanOrEqual(0.06 + 1e-9);
       // Its colour stays the same.
-      if (Math.max(...flavour.absorb) > 0.34) expect(absorb.map((a) => a / Math.max(...absorb)).map((a) => a.toFixed(3))).toEqual(flavour.absorb.map((a) => (a / Math.max(...flavour.absorb)).toFixed(3)));
+      if (Math.max(...flavour.absorb) > 0.6) expect(absorb.map((a) => a / Math.max(...absorb)).map((a) => a.toFixed(3))).toEqual(flavour.absorb.map((a) => (a / Math.max(...flavour.absorb)).toFixed(3)));
     }
   });
 });
