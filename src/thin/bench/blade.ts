@@ -111,8 +111,8 @@ export class Blade {
     return line && { from: line.from, to: line.to };
   }
 
-  /** Goes along the way since the last frame. `dt` is real time. Every cut makes the jelly another one, and returns that. */
-  sweep(dt: number, jelly: Seen | null, cut: (line: Line) => Seen | null): void {
+  /** Goes along the way since the last frame. `dt` is real time. There is at most one cut in a frame, since that makes the jelly another one. */
+  sweep(dt: number, jelly: Seen | null, cut: (line: Line) => void): void {
     if (!this.active) return;
     const { fresh } = this, start = this.clock;
     let now = jelly;
@@ -131,7 +131,7 @@ export class Blade {
   }
 
   /** Follows it to its next place, in and out of the jelly. */
-  private go(to: Mark, jelly: Seen, cut: (line: Line) => Seen | null): Seen | null {
+  private go(to: Mark, jelly: Seen, cut: (line: Line) => void): Seen | null {
     const { last: from } = this;
     let now: Seen | null = jelly;
     this.last = to;
@@ -150,7 +150,7 @@ export class Blade {
         marks.push(at);
       } else if (marks.length > 0) {
         marks.push(edgeOf(now, at, before));
-        now = this.offer(now, cut, this.isWithin ? WITHIN.part : 0);
+        if (this.offer(now, cut, this.isWithin ? WITHIN.part : 0)) now = null;
         this.marks = [];
       }
       before = at;
@@ -162,7 +162,7 @@ export class Blade {
    * Makes the cut before the blade is out of the jelly, if it will be in a moment and has passed the honey: where that was does
    * not change any more. The gap needs as long to open. If the blade is in the honey that bursts, and not only at the end.
    */
-  private offerSoon(jelly: Seen, cut: (line: Line) => Seen | null): void {
+  private offerSoon(jelly: Seen, cut: (line: Line) => void): void {
     const { marks, speed, clock, down } = this, last = marks.at(-1)!, line = lineOf(marks, jelly);
     if (!line) return;
     if (!down) {
@@ -173,17 +173,18 @@ export class Blade {
     this.touched = isInHoney(last) ? Math.min(this.touched, clock) : Infinity;
     const isSoon = line.left <= speed * SOON && line.isPast && (!this.isWithin || line.part >= WITHIN.part), isIn = line.gap < 0 && clock - this.touched >= TOUCH;
     if (!isSoon && !isIn) return;
-    const { outline } = jelly;
-    if (this.offer(jelly, cut, 0) !== jelly) this.leaves = outline;
+    if (this.offer(jelly, cut, 0)) this.leaves = jelly.outline;
     this.marks = [];
   }
 
   /** Makes the cut if the blade has gone through at least this part of the jelly, and fast enough. */
-  private offer(jelly: Seen, cut: (line: Line) => Seen | null, part: number): Seen | null {
+  private offer(jelly: Seen, cut: (line: Line) => void, part: number): boolean {
     const { marks } = this, [first] = marks as [Mark], last = marks.at(-1)!, line = lineOf(marks, jelly);
-    if (!line || line.part < part) return jelly;
+    if (!line || line.part < part) return false;
     const speed = Math.hypot(last.x - first.x, last.y - first.y) / Math.max(1 / 240, last.time - first.time);
-    return speed >= SLOWEST ? cut({ from: line.from, to: line.to, speed, stroke: this.stroke }) : jelly;
+    if (speed < SLOWEST) return false;
+    cut({ from: line.from, to: line.to, speed, stroke: this.stroke });
+    return true;
   }
 
   /** The way of the blade in the last moments by the time it took. A mouse can be silent for a frame. */

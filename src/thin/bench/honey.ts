@@ -100,29 +100,40 @@ function slide(field: Field, from: Vec, step: number, rounds: number, cost: (p: 
   return best;
 }
 
-/** The nodes of a lattice by the place of their cell, to find where a point of the jelly at rest is now. */
+/** The cells of a lattice by their place at rest, to find where a point of the jelly is now. */
 export class Lodging {
-  private readonly cells = new Map<number, number>();
+  private readonly cells: Uint32Array;
+  private readonly scale: number;
+  /** The first cube of the box around them, and how many there are along each axis. */
+  private readonly low: Vec = [Infinity, Infinity, Infinity];
+  private readonly size: Vec = [0, 0, 0];
+  /** Where the corners of the cell in each cube begin in `cells`, or -1. */
+  private readonly at: Int32Array;
 
-  constructor(private readonly shape: BodyShape) {
-    const { cells, nodeRest, cellSize } = shape.lattice;
-    for (let c = 0; c < cells.length; c += 8) {
-      const n = 3 * cells[c]!;
-      this.cells.set(cubeAt(nodeRest[n]! / cellSize + 0.5, nodeRest[n + 1]! / cellSize + 0.5, nodeRest[n + 2]! / cellSize + 0.5), c);
-    }
+  constructor({ lattice: { cells, nodeRest, cellSize } }: BodyShape) {
+    const { low, size } = this, scale = (this.scale = 1 / cellSize), high: Vec = [-Infinity, -Infinity, -Infinity], cube = (c: number, k: number) => Math.round(nodeRest[3 * cells[c]! + k]! * scale);
+    this.cells = cells;
+    for (let c = 0; c < cells.length; c += 8) for (let k = 0; k < 3; k++) (low[k] = Math.min(low[k]!, cube(c, k))), (high[k] = Math.max(high[k]!, cube(c, k)));
+    for (let k = 0; k < 3; k++) size[k] = high[k]! - low[k]! + 1;
+    this.at = new Int32Array(size[0] * size[1] * size[2]).fill(-1);
+    for (let c = 0; c < cells.length; c += 8) this.at[cube(c, 0) - low[0] + size[0] * (cube(c, 1) - low[1] + size[1] * (cube(c, 2) - low[2]))] = c;
   }
 
   /** Whether the jelly at this place at rest is a part of the body. */
   has(x: number, y: number, z: number): boolean {
-    const { cellSize } = this.shape.lattice;
-    return this.cells.has(cubeAt(x / cellSize, y / cellSize, z / cellSize));
+    return this.cellAt(Math.floor(x * this.scale), Math.floor(y * this.scale), Math.floor(z * this.scale)) >= 0;
+  }
+
+  private cellAt(i: number, j: number, k: number): number {
+    const { low, size } = this, u = i - low[0], v = j - low[1], w = k - low[2];
+    return u >= 0 && v >= 0 && w >= 0 && u < size[0] && v < size[1] && w < size[2] ? this.at[u + size[0] * (v + size[1] * w)]! : -1;
   }
 
   /** Where a place at rest is now, given where the nodes are. Returns whether it is in the body at all. */
   place(position: ArrayLike<number>, x: number, y: number, z: number, out: { [k: number]: number }, at = 0): boolean {
-    const { cells, cellSize } = this.shape.lattice, u = x / cellSize, v = y / cellSize, w = z / cellSize, cell = this.cells.get(cubeAt(u, v, w));
-    if (cell === undefined) return false;
-    const a = u - Math.floor(u), b = v - Math.floor(v), c = w - Math.floor(w);
+    const { cells, scale } = this, u = x * scale, v = y * scale, w = z * scale, i = Math.floor(u), j = Math.floor(v), l = Math.floor(w), cell = this.cellAt(i, j, l);
+    if (cell < 0) return false;
+    const a = u - i, b = v - j, c = w - l;
     let px = 0, py = 0, pz = 0;
     for (let k = 0; k < 8; k++) {
       const much = (k & 1 ? a : 1 - a) * (k & 2 ? b : 1 - b) * (k & 4 ? c : 1 - c), n = 3 * cells[cell + k]!;
@@ -136,8 +147,6 @@ export class Lodging {
     return true;
   }
 }
-
-const cubeAt = (u: number, v: number, w: number): number => (Math.floor(u) + 64) * 16384 + (Math.floor(v) + 64) * 128 + Math.floor(w) + 64;
 
 /** A plane in the world: dot(normal, p) - far is the distance from it. The normal has length 1. */
 export interface Face {

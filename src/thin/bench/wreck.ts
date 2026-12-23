@@ -33,6 +33,7 @@ interface Wound {
  */
 export class Wreck {
   private age = 0;
+  private steps = 0;
   /** What was torn off and has yet to tear in two. */
   private torn: Piece[] = [];
   /** In the jelly at rest: the way that is to the side when the wound looks at the eye. */
@@ -56,9 +57,10 @@ export class Wreck {
   }
 
   step(dt: number, fall: number): void {
-    const { BURST } = feel, { hands: { flight }, thread } = this, isFirst = this.age === 0;
+    const { BURST } = feel, { hands: { flight }, thread } = this;
     this.age += dt;
-    if (isFirst) this.tear();
+    // One cut in a frame, and the first was that of the blade.
+    if (++this.steps === 2) this.tear();
     else if (this.torn.length > 0) this.part();
     if (this.age < BURST.presses) this.press((BURST.press * dt) / BURST.presses);
     if (this.age > BURST.holds) return;
