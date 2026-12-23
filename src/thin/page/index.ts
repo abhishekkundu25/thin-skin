@@ -77,7 +77,7 @@ const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.
 
 /** `game` is what the jelly is drawn on, and `keep` where pictures stay. */
 export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, keep: Keep, hooks: PageHooks): Page {
-  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.isFinger, hooks.onKeep), photo = new Photo(root, game, half, records, keep, hooks.onPress);
+  const help = new Help(() => records.runs, () => Object.values(records.shapes).some(({ peeled }) => peeled)), hud = new Hud(root, half, records, help, hooks.isFinger, hooks.onKeep), photo = new Photo(root, game, half, records, keep, hooks.onPress);
   const shelf = new Shelf(root, records, (mould) => {
     hooks.onPress();
     photo.view(mould);

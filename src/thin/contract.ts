@@ -46,7 +46,7 @@ export type Command =
 /** What happens, for everybody. Times are those of the simulation, in seconds, and `skin` is always in millimetres. */
 export type GameEvent =
   /** From the bench. */
-  | { readonly kind: "hung"; readonly time: number; readonly id: JellyId; readonly at: Spot; readonly skin: number }
+  | { readonly kind: "hung"; readonly time: number; readonly id: JellyId; readonly at: Spot; readonly skin: number; /** `bare` as in a shave, before anything was cut. */ readonly bare?: number }
   | { readonly kind: "stroke"; readonly time: number; readonly stroke: number; readonly phase: "start" | "end"; readonly at: Spot }
   /** Several times in a second while a finger is down, for a sound that follows the blade. */
   | { readonly kind: "blade"; readonly time: number; readonly at: Spot; readonly speed: number }

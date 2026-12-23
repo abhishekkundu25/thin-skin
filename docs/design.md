@@ -15,15 +15,20 @@ Fun is the only hook. No fake timers, no begging, no ads, no coins, no loot, no 
 
 ## A run
 - A jelly hangs in the air in the middle, large, turning slowly around the vertical, and wobbles. It is clear enough to see the pocket of honey. The turning shows how deep it lies, and brings the next side.
-- **Swipe across it**: the slice comes off and tumbles away. What holds the honey stays. The number of the cut appears at the thin place: `2.1 mm`. It pays into the pot of this jelly. Each further cut on the same jelly multiplies: x1, x2, x3 and so on.
-- **Keep**: a tap on the jelly, the button below, or the space bar. The pot goes to the score, the jelly is whisked away, the next comes at once.
+- **Swipe across it**: the slice comes off and tumbles away. What holds the honey stays. The number of the cut appears at the thin place: `2.1 mm`. It pays into the pot of this jelly. A dashed line around the honey says how near a cut has to come to count. Each cut that counts multiplies the next one by one more, x1, x2, x3 and so on, and brings the line nearer.
+- **Keep**: the button below, or the space bar. The pot goes to the score, the jelly is whisked away, the next comes at once.
 - **Burst**: the pot is lost and the run ends. What was kept stays in the score.
-- To stop anyone from living on careful scratches: a jelly can only be kept once its skin is thin enough somewhere (`need`, a line that one can see). It gets thinner from jelly to jelly. Cuts that take next to nothing pay nothing.
-- A jelly that is thin all around is **peeled**: the greatest moment of the game, honey standing in the air in a skin of jelly, and it keeps itself.
-- Later jellies: other shapes, faster turns, a tilt, a swing, two pockets, honey that sits off the middle, a cloudy flavour. One new thing at a time, and always fair.
-- A run is half a minute for a beginner and two or three for a good hand.
+- To stop anyone from living on careful scratches, a run gets harder by what one does, and most of all by cuts outside of the line.
+- A jelly that is thin all around is **peeled**: the greatest moment of the game, honey standing in the air in a skin of jelly. It keeps itself and pays half as much again. A ring around the button closes on the way there, so that one can go for it: keep now, or one more side?
+- Every third jelly is a gift. Each set of three brings something new: other shapes, a swing, faster turns, a tilt. One new thing at a time, and always fair.
+- A run is half a minute for a beginner and one or two for a good hand.
 
-Every number here is a first guess. The rules helper tunes them with players made of code, and may change the rules where the game gets better, saying why.
+`docs/rules.md` has every number with its reason, and what players made of code make of it.
+
+## What brings one back
+- **Every run ends on something near**: what was reached, or the nearest thing to go for, and what the last cut would have paid a hair farther out.
+- **A shelf** with all shapes, on which each has its thinnest skin with a picture, its largest pot, and turns gold when it was peeled.
+- **A run of the day**: the same jellies for everybody, with a best of its own and a card to send to a friend. Nobody loses anything by staying away.
 
 ## What has to be true
 - **What one sees is what counts.** Jelly bends light. The place of the honey as one sees it, the place that the blade cuts and the number that is told must agree, or every burst is unfair. This comes before beauty.
@@ -32,7 +37,7 @@ Every number here is a first guess. The rules helper tunes them with players mad
 - **The skin stands for real.** After a cut the jelly wobbles, and who cuts at once cuts a moving thing. That is allowed and pays more.
 
 ## The look
-A new face, not that of Jelly Slice: warm and close, like something precious on a jeweller's bench at night. A dark, soft backdrop with depth, light from behind so that honey glows amber through the jelly and brighter the thinner it is. Few words, one large number. The interface is small, round and friendly. Everything can be read on a phone held in one hand.
+A new face, not that of Jelly Slice: warm and close, like something precious on a jeweller's bench at night. A dark, soft backdrop with depth, light from behind so that honey glows amber through the jelly and brighter the thinner it is. Few words, one large number. The interface is small, round and friendly. Everything can be read on a phone held in one hand. Each text says what to do next, never only what went wrong, there are never more than two at once, and nothing stands on the honey.
 
 ## Parts
 New code lives in `src/thin`, in English that says what things are. What the parts say to each other is `src/thin/contract.ts`.
@@ -45,4 +50,4 @@ New code lives in `src/thin`, in English that says what things are. What the par
 | Page | `src/thin/page/`, `src/thin/main.ts`, `index.html`, `public/` | Loading, title, numbers, the end of a run, settings, phones, joining all parts |
 | Sound | `src/thin/sound/` | Music, tension, cuts, the burst, mix |
 
-The engine comes from Jelly Slice, and that from Jelly Lab. `docs/engine/` explains it. What the new game does not use (`src/game`, `src/show`, `src/ui`, `src/sound`, `src/main.ts`) is there to borrow from, and goes when all parts are joined.
+The engine comes from Jelly Slice, and that from Jelly Lab. `docs/engine/architecture.md` explains what is left of it.

@@ -34,8 +34,9 @@ interface Hanging {
   times: number;
   /** The thinnest of the cuts that counted. */
   skin: number | null;
-  /** How far the ring is closed. */
+  /** How far the ring is closed, and how much of the honey was under a thin skin before anything was cut. */
   ring: number;
+  bare: number;
   at: Spot;
 }
 
@@ -56,12 +57,12 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   /** What was thin already pays only for how much thinner it got. */
   const gainOf = (times: number, skin: number, before: number, wobble = 0) => Math.round(times * Math.max(tuning.floor, (worth(skin) - worth(before)) * (1 + tuning.moving * wobble)));
   const learns = () => records.runs === 0 && tally.kept === 0;
-  /** How far the ring is closed that says how thin a jelly is all around. */
-  const ringOf = (bare: number) => Math.min(1, bare / (tuning.peeled - tuning.wide * grip)) ** tuning.evenly;
+  /** How far the ring is closed that says how thin a jelly is all around. It is open as long as nothing was cut, also where the mould itself is thin. */
+  const ringOf = (bare: number, before: number) => Math.min(1, Math.max(0, bare - before) / (tuning.peeled - tuning.wide * grip - before)) ** tuning.evenly;
 
   function hang(): void {
     const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs, day !== null), id = ++ids;
-    hanging = { id, mould: level.order.mould, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
+    hanging = { id, mould: level.order.mould, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, bare: 0, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need, ...(level.times > 1 && { times: level.times }) }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
     wait = Infinity;
@@ -100,7 +101,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     hanging.at = at;
     heat += counts ? tuning.heat.cut : tuning.heat.rough;
     tally = { ...tally, cuts: tally.cuts + 1 };
-    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null, ring = (hanging.ring = ringOf(event.bare));
+    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null, ring = (hanging.ring = ringOf(event.bare, hanging.bare));
     events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need, ring });
     events.push({ kind: "dare", level: stake(hanging) });
     if (ring === 1) keepIt(true);
@@ -174,7 +175,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     },
     step(dt, happened) {
       for (const event of happened) {
-        if (event.kind === "shave") shave(event);
+        if (event.kind === "hung" && event.id === hanging?.id) hanging.bare = event.bare ?? 0;
+        else if (event.kind === "shave") shave(event);
         else if (event.kind === "burst") burst(event);
       }
       if (wants) keepIt(false);

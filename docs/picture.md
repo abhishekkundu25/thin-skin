@@ -45,7 +45,7 @@ What is left in the last row are mostly places where that ruler finds something 
 The gap between the honey and a cut stays dark, or 0.4 mm would look like nothing.
 
 ## The line of the goal
-A cut counts when it gets inside of a line around the honey (`need`). For straight cuts that is the outline of the honey as the eye has it, moved outwards by `need`: `goal.ts` finds it for every picture. It is dashed and cool so that nobody takes it for honey, only drawn where there is jelly, and gold for a moment when it was met.
+A cut counts when it gets inside of a line around the honey (`need`). For straight cuts that is the outline of the honey as the eye has it, moved outwards by `need`: `goal.ts` finds it for every picture, as the farthest of all places of the honey with the skin on top of each, so that it never folds where two parts of the honey at different depths take turns. It is dashed and cool so that nobody takes it for honey, and gold for a moment when it was met. `overlay.whole` says how much of it there is beside the jelly, where one learns that it is a ring around the honey. It is never drawn on a slice that flies by.
 
 ## The blade
 `overlay.ts` draws over the finished picture at the full size of the screen: the way of the finger as a hair of light, and the straight cut as `bench.aim` tells it, bright where the blade has been and dotted to where it will come out and a little beyond, so that it shows on both sides of a thumb. The finger is in the picture of the frame in which it moved.
@@ -60,6 +60,7 @@ Everything that answers to an event is in `src/thin/picture/index.ts`, and its n
 - **Under a millimetre** (times `grip`): the room goes back for half a second, a star opens at the thin place, larger the thinner it is, and a glint goes around the rim of the face.
 - **`dare`**: the lamp draws in and gets redder, and a heart beats in the light behind the jelly. The jelly itself hardly takes part, and while a finger is down only a quarter of the beat is left.
 - **Kept**: a star, gold dust that goes up after it, the lamp swells. **Peeled**: the honey lights the whole room, and the light stands still for 0.45 seconds.
+- **A record**: gold dust comes down. `picture.celebrate()` is for the end of a run that is a new best: the lamp comes half way back, a flood of gold light goes over the room, and larger gold falls.
 - **Burst**: the light goes out with the honey. It floods the room for 0.3 seconds, honey that runs out glows by itself, and then the lamp is dark until `run` or `goal` tells of the next one.
 
 Times are real seconds, but dust and drops follow the time of the bench and hang still when it does.

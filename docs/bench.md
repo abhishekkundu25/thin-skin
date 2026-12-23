@@ -49,7 +49,7 @@ Around that place the way is smoothed by a parabola, which takes the shaking out
 
 **When.** The number does not change any more once the blade has passed the honey (at 80% of the way by 0.01 mm, where a line from in to out still moves by 0.4 mm with a thumb). So the cut is made when the blade will be out of the jelly within 0.035 seconds, two frames early: the gap takes as long to open, and so it opens under the tip as that leaves. A slow blade cuts when it is out. One that has been in the honey for 0.07 seconds bursts it at once, and does not wait for the other side.
 
-A stroke that begins or ends inside counts when the blade has gone through half of the jelly there, and when it was fast as the finger was lifted. So one can stop in the jelly and lift the finger, and nothing is cut. Slower than `SLOWEST` a finger only strokes. A stroke that cuts nothing is told as `past`, once.
+A stroke that begins or ends inside counts when the blade has gone through half of the jelly there, and when it was fast as the finger was lifted. So one can stop in the jelly and lift the finger, and nothing is cut. One can also stop there to think and then go on, for as long as one likes: what counts is how fast the blade is in the end or was all the way, whichever is more. Slower than `SLOWEST` in both a finger only strokes. A stroke that cuts nothing is told as `past`, once, with `why` if it was in the jelly: `slow`, or `short` if it did not go through.
 
 **The plane has no end.** A swipe over one ear of the bunny that points at the other takes both off. `bench.aim` is the whole line for the way so far, so the picture can show that before it happens. Only the honey is safe from it: if the line goes on into honey that the blade itself was never near (`NEAR`), nothing is cut.
 
@@ -62,7 +62,8 @@ A stroke that begins or ends inside counts when the blade has gone through half 
 
 - The cutter used to move a plane by up to 0.45 mm when it could not close the face, and told nobody. Now it says so and the bench chooses the smallest move that helps. Of 3013 cuts 7 needed one, of 0.05 mm at most, and the number that is told has it in it.
 - Where an earlier cut has taken the jelly away, a plane can pass the honey nearer than its face does. What is told is the face.
-- `before` is how much jelly was there, straight out from the same place. It is never less than `skin`, and the same when a cut has taken nothing off the thin place.
+- `before` is how much jelly was there, straight out from the same place. It is never less than `skin`, and the same when a cut has taken nothing off the thin place. A burst tells it as well, from where the honey was hit farthest: the rules work out from it what the same cut a little farther out would have paid.
+- `bench.reach(way)` is how far the honey and the whole jelly reach in a direction of the picture at this moment. The page shows by it where one can begin to cut, whatever shape hangs there.
 - `thinnest` is the least of all that was told, and of the walls of the mould. `bare` counts the points of the honey by the area each stands for.
 - A slice below a quarter of a millimetre on average is none, and the stroke is told as `past`.
 - The pockets of bunny and duck were two balls that did not touch. A cut between them would have been a shave through the middle, so a neck joins them now.

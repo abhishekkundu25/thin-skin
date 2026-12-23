@@ -43,6 +43,10 @@ function table(keep: Keep | undefined = memory(), game: Game = createRules(keep)
       game.keep();
       step();
     },
+    hear(event: GameEvent) {
+      heard.push(event);
+      step();
+    },
   };
   game.start(7, HALF);
   step();
@@ -149,12 +153,22 @@ describe("the ring", () => {
     expect(one.last("kept")).toMatchObject({ peeled: true });
   });
 
+  it("is open until something was cut, also where the mould itself is thin", () => {
+    const one = table(), id = one.commands.flatMap((command) => (command.kind === "hang" ? [command.order.id] : [])).at(-1)!;
+    one.hear({ kind: "hung", time: 0, id, at, skin: 2, bare: 0.1 });
+    expect(one.cut(2, { bare: 0.1 }).ring).toBe(0);
+    expect(one.cut(1, { bare: 0.3 }).ring).toBeGreaterThan(0.5);
+    // It closes where it would for any other.
+    expect(one.cut(1, { bare: 0.49 }).ring).toBeLessThan(1);
+    expect(one.cut(1, { bare: 0.51 }).ring).toBe(1);
+  });
+
   it("closes sooner for a thumb, which cannot cut as thin", () => {
     const thumb = table();
     thumb.game.start(7, HALF, gripOf(48, true));
     thumb.step();
     expect(thumb.cut(3, { bare: 0.12 }).ring).toBeGreaterThan(1.3 * table().cut(3, { bare: 0.12 }).ring!);
-    expect(thumb.cut(3, { bare: 0.26 }).ring).toBe(1);
+    expect(thumb.cut(3, { bare: 0.27 }).ring).toBe(1);
   });
 });
 

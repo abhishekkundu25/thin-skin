@@ -28,7 +28,7 @@ export const TUNING = {
    * out the same cuts bare less, so it is less by `wide` for each step of the grip. `evenly` makes a ring of it that grows by
    * about as much with each cut, though the late ones bare much more than the first.
    */
-  peeled: 0.65, wide: 0.15, evenly: 0.6,
+  peeled: 0.64, wide: 0.14, evenly: 0.6,
   /** What a peeled jelly pays: so many times its pot. */
   prize: 1.5,
   /** A cut into a jelly that still moves pays so much more. */

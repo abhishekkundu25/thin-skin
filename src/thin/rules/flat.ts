@@ -121,6 +121,8 @@ export function createFlatBench(half: Spot): FlatBench {
     return false;
   }
 
+  const bareOf = ({ over, solid: { share } }: Held): number => share.reduce((sum, part, i) => sum + (MM * over[i]! < PEELED ? part : 0), 0);
+
   /** How much jelly there is straight out from a point of the honey, until the way leaves what is still there. */
   function roomOver({ solid: { honey, thick }, faces }: Held, point: number, [nx, ny, nz]: Vec): number {
     const [x, y, z] = [honey[3 * point]!, honey[3 * point + 1]!, honey[3 * point + 2]!];
@@ -132,7 +134,7 @@ export function createFlatBench(half: Spot): FlatBench {
 
   /** As on the real bench it is cut as it was when the blade passed the honey, half way through. `took` is how long it was in the jelly. */
   function cut(one: Held, from: Spot, to: Spot, speed: number, took: number): void {
-    const { order: { id, size, liquid, flavour }, solid: { honey, inside, share }, stays, over } = one, now = pose(one, -0.5 * took * pace), see = seer(now);
+    const { order: { id, size, liquid, flavour }, solid: { honey, inside }, stays, over } = one, now = pose(one, -0.5 * took * pace), see = seer(now);
     let { normal, far } = faceOf(from, to, now);
     const along = (list: Float32Array, i: number) => normal[0] * list[i]! + normal[1] * list[i + 1]! + normal[2] * list[i + 2]!;
     let low = 0, high = 0;
@@ -161,14 +163,9 @@ export function createFlatBench(half: Spot): FlatBench {
     const [x, y, z] = [honey[near]!, honey[near + 1]!, honey[near + 2]!], before = roomOver(one, near / 3, normal);
     one.faces = [...one.faces, { normal, far }];
     one.left -= gone / stays.length;
-    let bare = 0;
-    for (let i = 0; i < over.length; i++) {
-      over[i] = Math.min(over[i]!, size * (far - along(honey, 3 * i)));
-      if (MM * over[i]! < PEELED) bare += share[i]!;
-    }
-    const skin = MM * size * gap;
+    for (let i = 0; i < over.length; i++) over[i] = Math.min(over[i]!, size * (far - along(honey, 3 * i)));
+    const skin = MM * size * gap, bare = (one.bare = bareOf(one));
     one.thinnest = Math.min(one.thinnest, skin);
-    one.bare = bare;
     const long = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     one.shaken = 0;
     one.shake = { x: (SHAKES * (to.x - from.x)) / long, y: (SHAKES * (to.y - from.y)) / long };
@@ -241,6 +238,7 @@ export function createFlatBench(half: Spot): FlatBench {
       order, solid, faces: [], stays: new Uint8Array(solid.inside.length / 3).fill(1), thinnest: MM * order.size * wall, bare: 0, burst: false, age: 0, left: 1,
       over: solid.wall.map((thick) => thick * order.size), shaken: 0, shake: { x: 0, y: -SHAKES },
     };
+    held.bare = bareOf(held);
     since = null;
   }
 
@@ -279,7 +277,7 @@ export function createFlatBench(half: Spot): FlatBench {
       if (held) {
         held.age += dt;
         held.shaken += dt;
-        if (came < COMES && held.age >= COMES) events.push({ kind: "hung", time, id: held.order.id, at: { x: 0, y: 0 }, skin: held.thinnest });
+        if (came < COMES && held.age >= COMES) events.push({ kind: "hung", time, id: held.order.id, at: { x: 0, y: 0 }, skin: held.thinnest, bare: held.bare });
       }
       strokes(real);
       const happened = events;

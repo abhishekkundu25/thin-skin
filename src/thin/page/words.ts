@@ -117,8 +117,8 @@ export class Help {
   /** Runs in a row at the end of which more was spilled than kept. */
   private spilled = 0;
 
-  /** `runs` is how many were played to the end so far. */
-  constructor(private readonly runs: () => number) {}
+  /** `runs` is how many were played to the end so far, and `hasPeeled` whether any jelly was ever peeled. */
+  constructor(private readonly runs: () => number, private readonly hasPeeled: () => boolean = () => false) {}
 
   get isNew(): boolean {
     return this.runs() < KNOWS;
@@ -131,7 +131,7 @@ export class Help {
   counts(skin: number, word: string | null, ring = 0): Say {
     this.thick = 0;
     this.good++;
-    if (ring >= HALF && ring < 1 && this.rings < TOLD) {
+    if (ring >= HALF && ring < 1 && this.rings < TOLD && !this.hasPeeled()) {
       this.rings++;
       return { above: "", millimetres: skin, below: `cut every side thin: pot ×${TUNING.prize}`, isRing: true };
     }
@@ -167,7 +167,7 @@ export class Help {
       if (score + lost > today) return next("Keep would have made it your best today");
       if (score >= CLOSE * today) return next(`${number(today - score)} short of your best today`);
     } else if (today === 0 && score) return next("Send it: a friend gets the same jellies");
-    if (best && score >= CLOSE * best) return next(score === best ? "Exactly your best" : `${number(best - score)} short of your best`);
+    if (best && score >= CLOSE * best) return next(score === best ? "1 point short of a new best" : `${number(best - score)} short of your best`);
     if (this.spilled >= AGAIN) return next(keep);
     const news = newsAfter(tally, shapes);
     if (news) return { goal: news, isReached: true, how };

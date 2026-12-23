@@ -55,7 +55,7 @@ test("the end names the nearest thing to go for, never one that is far away", ()
   const says = (more: Partial<Tally>, best: number) => new Help(() => 10).end(tally(more), { score: best }, {}).goal;
   expect(new Help(() => 10).end(tally(), { score: 700 }, {})).toMatchObject({ goal: "New best, 200 above the old one", isReached: true });
   expect(says({ lost: 300 }, 1100)).toBe("Keep would have made it a new best");
-  expect(says({ score: 900, lost: 0 }, 900)).toBe("Exactly your best");
+  expect(says({ score: 900, lost: 0 }, 900)).toBe("1 point short of a new best");
   expect(says({}, 1100)).toBe("200 short of your best");
   // From here on the best is out of reach, and something nearer counts.
   expect(says({}, 1200)).toBe("One more jelly, then red honey ×2");
@@ -108,6 +108,8 @@ test("twice it is told what the ring is for, once it is half closed, and that is
   expect(told(0.6)).toMatchObject({ below: "cut every side thin: pot ×1.5", isRing: true });
   expect(told(1).below).toBe("thin as silk");
   expect([told(0.7).below, told(0.8).below]).toEqual(["cut every side thin: pot ×1.5", "thin as silk"]);
+  // Who has peeled one knows it.
+  expect(new Help(() => 1, () => true).counts(0.3, "thin as silk", 0.6)).toEqual({ above: "", millimetres: 0.3, below: "thin as silk" });
 });
 
 test("help comes back when somebody fails at the same thing twice, and goes again", () => {

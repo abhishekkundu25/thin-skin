@@ -360,7 +360,7 @@ export class JellyBench implements Bench {
   private welcome(jelly: Jelly): void {
     const { order: { id }, pose, thread: { point }, thinnest } = jelly, { x, y, z } = toWorld(pose, point.x, point.y, point.z);
     jelly.isReady = true;
-    this.events.push({ kind: "hung", time: this.time, id, at: seen(x, y, z), skin: thinnest * MM });
+    this.events.push({ kind: "hung", time: this.time, id, at: seen(x, y, z), skin: thinnest * MM, bare: bareOf(jelly) });
   }
 
   private take(isKept = true): void {
@@ -431,7 +431,7 @@ export class JellyBench implements Bench {
     for (let v = 0; v < all.length; v++) jelly.skins[v] = Math.min(jelly.skins[v]!, Math.abs(all[v]!) + made.moved);
     jelly.thinnest = Math.min(jelly.thinnest, skin);
     jelly.thin.push({ at: toRest(jelly.pose, ...at), out: jelly.piece.sides.at(-1)!.normal, skin: skin * MM });
-    const bare = jelly.honey.shares.reduce((sum, share, v) => sum + (jelly.skins[v]! * MM < PEELED ? share : 0), 0), { order: { id, liquid, flavour }, share } = jelly.piece;
+    const bare = bareOf(jelly), { order: { id, liquid, flavour }, share } = jelly.piece;
     this.hasCut = true;
     this.events.push({
       kind: "shave", time: this.time, id, stroke: line.stroke, at: seen(...at), from, to, speed: line.speed, slice: piece.share - share, left: share,
@@ -597,6 +597,9 @@ export class JellyBench implements Bench {
     if (this.last) this.events.push({ kind: "gush", time: this.time, at, liquid: this.last.liquid, strength });
   }
 }
+
+/** The part of the honey that is under a skin that is hardly there. */
+const bareOf = ({ honey: { shares }, skins }: Jelly): number => shares.reduce((sum, share, v) => sum + (skins[v]! * MM < PEELED ? share : 0), 0);
 
 /** How far it is from a place in a jelly to its outside in a direction. */
 function thickness({ surface: { position: p }, state: { shape: { surface: { indices } } } }: Piece, [ox, oy, oz]: Vec, [dx, dy, dz]: Vec): number {
