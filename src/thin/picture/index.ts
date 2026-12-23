@@ -262,6 +262,7 @@ class Show implements Picture {
       mood.molten *= fade(1 / feel.FLOOD.molten, dt);
     }
     const quiet = 1 - 0.42 * Math.min(1, 4 * (this.hush / feel.BREATH) * (1.05 - this.hush / feel.BREATH));
+    mood.beat = beating;
     mood.lamp = this.now * quiet * (1 + this.swell + lamp * beating);
     mood.shine = (0.35 + 0.65 * this.now) * (1 + honey * beating + 0.8 * this.swell + 0.5 * (1 - quiet));
 

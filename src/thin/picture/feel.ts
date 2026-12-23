@@ -10,11 +10,11 @@ export const DRIFT = 0.30, PULL = 0.10, FOLLOW = 2.5;
 /** How far the eye is thrown by a burst, and how soon that is over. */
 export const SHAKE = { burst: 0.8, calms: 5 } as const;
 
-/** The heart that beats while much is at stake: beats in a second at the least and at the most, and how much lamp and honey follow it. */
-export const HEART = { slow: 0.85, fast: 1.75, lamp: 0.10, honey: 0.55 } as const;
+/** The heart that beats while much is at stake: beats in a second at the least and at the most, and how much the lamp on the jelly and the honey follow it. */
+export const HEART = { slow: 0.85, fast: 1.75, lamp: 0.05, honey: 0.45 } as const;
 /** The part of the beat that is left while a finger is down, so that nothing moves while one aims. */
 export const STEADY = 0.25;
-/** How soon the dark comes in from the sides, and goes. */
+/** How soon the lamp draws in, and out again. */
 export const DARE = { comes: 2.2, goes: 6 } as const;
 
 /** Under this many millimetres a cut is a very thin one, and the picture holds its breath for so long. */

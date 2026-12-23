@@ -126,7 +126,7 @@ describe("the trail of the finger", () => {
 /** A stage that only notes what is asked of it. */
 function setup() {
   const mood: Mood = {
-    clock: 0, dust: 0, lamp: 1, shine: 1, dare: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
+    clock: 0, dust: 0, lamp: 1, shine: 1, dare: 0, beat: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
     glows: [0, 1, 2].map(() => ({ at: new THREE.Vector3(), color: new THREE.Color(0) })), fresh: { way: new THREE.Vector2(1, 0), run: 0, running: 0, around: 0, glinting: 0 },
   };
   const lights: LightOptions[] = [], overlay = { time: 0, benchTime: 0, aim: new THREE.Vector4(), reached: 0, aimed: 0, glow: 1, goal: 0, met: 0, trail: 0, setTrail(_: Float32Array, count: number) { this.trail = count; }, add: (light: LightOptions) => void lights.push(light) };
@@ -200,11 +200,11 @@ describe("the picture", () => {
       const kit = setup();
       kit.go(3, { kind: "dare", level: 1 });
       prepare(kit);
-      const seen = Array.from({ length: 90 }, () => (kit.go(1 / 60), kit.mood.lamp));
+      const seen = Array.from({ length: 90 }, () => (kit.go(1 / 60), kit.mood.beat));
       return Math.max(...seen) - Math.min(...seen);
     };
     const free = swing(() => {}), aiming = swing(({ picture }) => picture.stroke("start", at)), still = swing(({ picture }) => (picture.still = true));
-    expect(free).toBeGreaterThan(0.05);
+    expect(free).toBeGreaterThan(0.5);
     expect(aiming).toBeLessThan(0.4 * free);
     expect(still).toBeLessThan(1e-6);
   });
