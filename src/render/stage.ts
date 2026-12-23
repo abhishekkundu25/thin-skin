@@ -27,6 +27,8 @@ import lightChunk from "./shaders/lamp/light.glsl?raw";
 import jellyFragment from "./shaders/lamp/jelly.frag.glsl?raw";
 import roomFragment from "./shaders/lamp/room.frag.glsl?raw";
 import wallFragment from "./shaders/lamp/wall.frag.glsl?raw";
+import stretchFragment from "./shaders/lamp/stretch.frag.glsl?raw";
+import copyFragment from "./shaders/lamp/copy.frag.glsl?raw";
 import dustVertex from "./shaders/lamp/dust.vert.glsl?raw";
 import dustFragment from "./shaders/lamp/dust.frag.glsl?raw";
 import bloomFragment from "./shaders/air/bloom.frag.glsl?raw";
@@ -153,6 +155,8 @@ const FACES = 12;
 const MARCH = 40;
 /** Places on a line of sight at which is looked whether there still is honey in an open pocket. */
 const LOOKS = 10;
+/** Every so many vertices tell where in the picture there is jelly. */
+const SKIPS = 24;
 /** For all jelly at once, so that no buffer has to grow while somebody plays. */
 const ROOM = { vertices: 90_000, indices: 540_000 };
 const NOTHING_IN_FRONT = 100;
@@ -191,6 +195,8 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   /** The first two faces that a line of sight meets, and those of the jelly behind them at half the size. */
   const layers = [0, 1].map(() => ({ front: faces(), back: faces() }));
   const behind = floatTarget(1, 1), picture = floatTarget(1, 1, bytes);
+  /** The room is so far out of focus that an eighth of the pixels in each direction show all of it. */
+  const wallTarget = floatTarget(1, 1);
   /** From a quarter of the size on. */
   const bloom = Array.from({ length: 4 }, () => floatTarget(1, 1));
 
@@ -217,15 +223,16 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   } satisfies Uniforms;
 
   const add = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false } as const;
-  const backdrop = new THREE.Scene(), wall = screenMesh(screenShader(wallFragment, shared, PLACES));
+  const wall = new ScreenPass(wallFragment, shared, PLACES);
+  const backdrop = new THREE.Scene(), stretched = screenMesh(screenShader(stretchFragment, { uSource: { value: wallTarget.texture } }));
   const squares = new THREE.InstancedBufferGeometry();
   squares.setDrawRange(0, 6);
   squares.setIndex([0, 1, 2, 2, 1, 3]);
   squares.instanceCount = JEWELS + LIGHTS + DUST;
   const dust = new THREE.Mesh(squares, shader({ vertex: dustVertex, fragment: dustFragment, uniforms: shared, defines: { JEWELS, LIGHTS, ...PLACES }, ...add }));
   dust.frustumCulled = false;
-  wall.renderOrder = -1;
-  backdrop.add(wall, dust);
+  stretched.renderOrder = -1;
+  backdrop.add(stretched, dust);
 
   const peeling = { ...shared, uPrevious: { value: null as THREE.Texture | null }, uPreviousRest: { value: null as THREE.Texture | null }, uPreviousScale: { value: new THREE.Vector2() } };
   const surface = (defines: Record<string, number>, side: THREE.Side) => shader({ vertex: facesVertex, fragment: [pocketsChunk, faceChunk, formChunk, facesFragment].join("\n"), uniforms: peeling, defines, side, blocks: [cores.block] });
@@ -238,6 +245,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     // Behind the second layer is only the room, which cannot be read while it is drawn on. The lights around are enough.
     uScene: { value: i === 0 ? behind.texture : nothing },
   }, { LAMPS, MARCH, LOOKS, FACES, INTERIOR, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
+  const copy = new ScreenPass(`${toneChunk}\n${copyFragment}`, { uScene: { value: behind.texture } });
   const bloomDown = new ScreenPass(bloomFragment, { uSource: { value: null }, uFirst: { value: false } });
   const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
   Object.assign(bloomUp.material, add);
@@ -264,6 +272,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     const w = Math.max(2, Math.round(wide * detail.scale)), h = Math.max(2, Math.round(high * detail.scale)), hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     for (const target of [layers[0]!.front, layers[0]!.back, picture]) target.setSize(w, h);
     for (const target of [layers[1]!.front, layers[1]!.back, behind]) target.setSize(hw, hh);
+    wallTarget.setSize(Math.ceil(w / 8), Math.ceil(h / 8));
     bloom.forEach((target, i) => target.setSize(Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2))));
   }
 
@@ -274,6 +283,27 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     clear(renderer, target, empty);
     jelly.overrideMaterial = material;
     renderer.render(jelly, camera);
+  }
+
+  /** Whether everything is drawn without any jelly, only so that it is compiled and has been used once. */
+  let isTrying = false;
+  const area = new THREE.Vector4(), corners = new THREE.Vector4();
+  /** Finds the part of the picture in which there is jelly or honey. The shader for it is so large that it costs a lot also where there is none. */
+  function findJelly(): void {
+    corners.set(1, 1, -1, -1);
+    const reach = (x: number, y: number, z: number, room: number): void => {
+      const near = eye / (eye - z), u = (x * near) / half.x, v = (y * near) / half.y, wide = room / half.x, high = room / half.y;
+      corners.set(Math.min(corners.x, u - wide), Math.min(corners.y, v - high), Math.max(corners.z, u + wide), Math.max(corners.w, v + high));
+    };
+    for (const { position } of bodies.values()) for (let i = 0; i < position.length; i += 3 * SKIPS) reach(position[i]!, position[i + 1]!, position[i + 2]!, 0.25);
+    const { min, max } = flow.bounds;
+    if (flow.mesh.visible) for (const z of [min.z, max.z]) reach(min.x, min.y, z, 0.1), reach(max.x, max.y, z, 0.1);
+  }
+  /** That part in the pixels of a target, or null when there is none. */
+  function areaOf({ width, height }: THREE.WebGLRenderTarget): THREE.Vector4 | null {
+    if (isTrying) return area.set(0, 0, width, height);
+    const at = (a: number, size: number): number => Math.round((0.5 + 0.5 * Math.min(1, Math.max(-1, a))) * size), x = at(corners.x, width), y = at(corners.y, height), wide = at(corners.z, width) - x, high = at(corners.w, height) - y;
+    return wide > 0 && high > 0 ? area.set(x, y, wide, high) : null;
   }
 
   function showLiquid(): void {
@@ -321,11 +351,14 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       peel(second.back, second.front, nextBack, -NOTHING_IN_FRONT);
     }
     jelly.overrideMaterial = null;
+    wall.draw(renderer, wallTarget);
     renderer.setRenderTarget(behind);
     renderer.render(backdrop, camera);
     const [ahead, beyond] = isFull ? shades : simple;
-    if (detail.deep) beyond!.draw(renderer, behind);
-    ahead!.draw(renderer, picture);
+    findJelly();
+    if (detail.deep && areaOf(behind)) beyond!.draw(renderer, behind, area);
+    copy.draw(renderer, picture);
+    if (areaOf(picture)) ahead!.draw(renderer, picture, area);
     let from = picture;
     for (const target of bloom) {
       bloomDown.uniforms.uSource!.value = from.texture;
@@ -384,7 +417,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   /** Sends what a picture needs, with the full jelly or with the simple one. */
   function sendWith(full: boolean): void {
     // Everything has to be sent, but nothing is there yet to be drawn.
-    isAlive = true;
+    isAlive = isTrying = true;
     isFull = full;
     send(() => {
       room.draw(renderer);
@@ -392,7 +425,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       overlay.show();
       renderer.compile(overlay.scene, camera);
     });
-    isAlive = isFull = false;
+    isAlive = isFull = isTrying = false;
   }
 
   function sendAll(): void {
@@ -450,10 +483,12 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     // Without the liquid of the game. Its first picture leaves out numbers of the blocks that three.js must have seen once.
     const given = liquids;
     liquids = null;
+    isTrying = true;
     cores.sendAll();
     render(0);
     overlay.show();
     renderer.render(overlay.scene, camera);
+    isTrying = false;
     liquids = given;
   }
 
@@ -538,11 +573,11 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       canvas.removeEventListener("webglcontextrestored", restore);
       herd.dispose();
       overlay.dispose();
-      for (const mesh of [flow.mesh, wall, dust]) mesh.geometry.dispose();
-      for (const { material } of [wall, dust]) (material as THREE.Material).dispose();
+      for (const mesh of [flow.mesh, stretched, dust]) mesh.geometry.dispose();
+      for (const { material } of [stretched, dust]) (material as THREE.Material).dispose();
       for (const material of [firstFront, nextFront, nextBack]) material.dispose();
-      for (const pass of [...shades, ...simple, room, bloomDown, bloomUp, develop]) pass.dispose();
-      for (const target of [behind, picture, ...bloom, ...layers.flatMap(({ front, back }) => [front, back])]) target.dispose();
+      for (const pass of [...shades, ...simple, room, wall, copy, bloomDown, bloomUp, develop]) pass.dispose();
+      for (const target of [behind, picture, wallTarget, ...bloom, ...layers.flatMap(({ front, back }) => [front, back])]) target.dispose();
       nothing.dispose();
       interior.dispose();
       renderer.dispose();

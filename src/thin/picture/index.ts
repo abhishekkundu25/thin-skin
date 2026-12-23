@@ -277,13 +277,15 @@ class Show implements Picture {
 
   /** The straight line that is about to be cut, and the line that it has to get inside of. */
   private aim(dt: number): void {
-    const { stage: { overlay, mood }, trail, bench: { aim } } = this, { tip, down } = trail;
+    const { stage: { overlay, mood }, trail, bench } = this, { tip, down } = trail;
+    // The bench has to look for it, so it is only asked while there is a finger.
+    const aim = down ? bench.aim : null;
     if (aim && tip) {
       const { from, to } = aim, dx = to.x - from.x, dy = to.y - from.y;
       overlay.aim.set(from.x, from.y, to.x, to.y);
       overlay.reached = clamp(((tip.x - from.x) * dx + (tip.y - from.y) * dy) / Math.max(dx * dx + dy * dy, 1e-6));
     }
-    this.aimed += ((aim && down ? 1 : 0) - this.aimed) * (1 - fade(aim ? feel.AIM.comes : feel.AIM.goes, dt));
+    this.aimed += ((aim ? 1 : 0) - this.aimed) * (1 - fade(aim ? feel.AIM.comes : feel.AIM.goes, dt));
     overlay.aimed = this.aimed;
     const { rests, aims, moves, shines } = feel.GOAL, shown = this.hangs && this.need > 0 ? (down ? aims : rests) : 0;
     overlay.goal += (shown - overlay.goal) * (1 - fade(shown > overlay.goal ? 6 : 14, dt));

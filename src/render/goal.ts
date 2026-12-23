@@ -47,8 +47,10 @@ export function honeyPoints(mould: MouldId): Float32Array {
  * outline of the honey as the eye has it, moved outwards by that. Writes x and y of `WAYS` places around it.
  */
 export function goalLine(points: Float32Array, { place, turn: { elements: m }, middle }: Pose, interior: Interior | null, eye: number, skin: number, out: Float32Array): void {
-  for (let k = 0; k < WAYS; k++) far[k] = -Infinity;
-  for (let i = 0; i < points.length; i += 3) {
+  const count = points.length / 3;
+  if (seen.length < 3 * count) seen = new Float64Array(3 * count);
+  let cx = 0, cy = 0;
+  for (let i = 0; i < 3 * count; i += 3) {
     let u = points[i]! - middle.x, v = points[i + 1]! - middle.y, w = points[i + 2]! - middle.z, x = 0, y = 0, z = 0;
     for (let round = 0; ; round++) {
       x = m[0]! * u + m[3]! * v + m[6]! * w + place.x, y = m[1]! * u + m[4]! * v + m[7]! * w + place.y, z = m[2]! * u + m[5]! * v + m[8]! * w + place.z;
@@ -58,9 +60,15 @@ export function goalLine(points: Float32Array, { place, turn: { elements: m }, m
       u += points[i]! - found[0]!, v += points[i + 1]! - found[1]!, w += points[i + 2]! - found[2]!;
     }
     const scale = near(eye, z);
-    x *= scale, y *= scale;
-    for (let k = 0; k < WAYS; k++) {
-      const reach = COS[k]! * x + SIN[k]! * y;
+    seen[i] = x * scale, seen[i + 1] = y * scale, seen[i + 2] = scale;
+    cx += seen[i]! / count, cy += seen[i + 1]! / count;
+  }
+  far.fill(-Infinity);
+  for (let i = 0; i < 3 * count; i += 3) {
+    const x = seen[i]!, y = seen[i + 1]!, scale = seen[i + 2]!, first = Math.round(((Math.atan2(y - cy, x - cx) / (2 * Math.PI)) * WAYS + WAYS)) - WAYS / 4;
+    // From the middle of it, a place is never the farthest in a direction that points away from it.
+    for (let n = 0; n <= WAYS / 2; n++) {
+      const k = Math.floor(first + n) % WAYS, reach = COS[k]! * x + SIN[k]! * y;
       if (reach > far[k]!) (far[k] = reach), (depth[k] = scale);
     }
   }
@@ -86,5 +94,7 @@ function restIn({ from, size, count, rest }: Interior, x: number, y: number, z: 
   }
 }
 
+/** x, y and how much larger it looks, for each point. */
+let seen = new Float64Array(0);
 const far = new Float64Array(WAYS), depth = new Float64Array(WAYS);
 const COS = Float64Array.from({ length: WAYS }, (_, k) => Math.cos((2 * Math.PI * k) / WAYS)), SIN = Float64Array.from({ length: WAYS }, (_, k) => Math.sin((2 * Math.PI * k) / WAYS));

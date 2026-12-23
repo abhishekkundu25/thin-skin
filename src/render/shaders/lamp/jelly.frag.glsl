@@ -174,7 +174,9 @@ vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float f
   // Honey burns behind skin that is nearly gone. From the side one sees that in its edge, and the gap stays dark, or it would
   // look like none.
   vec3 burning = shineOf(skins.x) + 0.8 * shineOf(skins.y) * exp(-honeyDye * thick * step(honey.leave, far)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey));
-  return light + burning * uShine * mix(1.0, 0.24 * smoothstep(0.70, 1.0, uMolten), hollow);
+  // A wound is molten for a moment.
+  vec3 wound = goldOf(honeyDye, 0.1) * 1.15 * smoothstep(0.65, 1.0, uMolten) * exp(-1.6 * skins.x);
+  return light + mix(burning * uShine, wound, hollow);
 }
 
 void main() {
