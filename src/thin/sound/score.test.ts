@@ -166,3 +166,31 @@ it("counts a learner's spilled pot backwards after the silence, leaving a normal
   frame(6, burst, lost, { ...start, phase: "over" });
   expect(voices.some(v => v[6] === "count")).toBe(false);
 });
+
+it("plays the daily opening once and lets the first cut speak over it", () => {
+  const { frame, voices } = rig();
+  frame(0, { ...start, phase: "ready" });
+  expect(voices.some(v => v[6] === "chord")).toBe(false);
+  frame(1, { ...start, phase: "ready", daily: true });
+  frame(1.25, shave(2), { ...start, daily: true });
+  const bells = voices.filter(v => v[0] === "rim");
+  expect(bells.map(v => v[3])).toEqual([-5, 0, 7, 2].map(pitch));
+  expect(voices.find(v => v[0] === "shear")?.[1]).toBe(1.25);
+});
+
+it("marks each shape with its own figure and leaves room for the peel", () => {
+  const { frame, voices } = rig();
+  frame(0, { ...keep(480), shapeRecord: "duck" });
+  frame(2, { ...keep(810, true), shapeRecord: "heart" });
+  const notes = voices.filter(v => v[6] === "ring");
+  expect(notes.map(v => v[3])).toEqual([7, 9, 4, 9, 9, 4].map(pitch));
+  expect(notes[3][1]).toBeGreaterThan(2.74);
+});
+
+it("lets the score take precedence even when the record for the shape arrives first", () => {
+  const { frame, voices } = rig();
+  frame(0, { ...keep(480), shapeRecord: "duck" }, { kind: "record", what: "pot", value: 480, before: 310 },
+    { kind: "record", what: "score", value: 480, before: 340 });
+  expect(voices.filter(v => v[0] === "gold")).toHaveLength(2);
+  expect(voices.some(v => v[6] === "ring")).toBe(false);
+});

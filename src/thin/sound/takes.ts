@@ -28,12 +28,14 @@ const solo = {
   thick: shave(20), thin: shave(0.3), slow: shave(3, 3), fast: shave(3, 35),
   sliver: shave(3, 18, 0.005), wide: shave(3, 18, 0.22),
   small: keep(32), large: keep(3100), peeled: keep(3100, true), burst, hung, record, high,
+  daily: { ...start, phase: "ready", daily: true },
+  shape: { ...keep(480), shapeRecord: "duck" },
   past: { kind: "past", time: 0, at, stroke: 1 },
   gush: { ...jelly, kind: "gush", strength: 1 }, splash: { ...jelly, kind: "splash", strength: 0.5 },
   count: pot(1253, 0.5),
 } satisfies Record<string, GameEvent>;
 
-export const takes = [...Object.keys(solo), "button", "denied", "blade", "phrase", "ring", "peel", "best", "spill", "stakes", "music", "run"];
+export const takes = [...Object.keys(solo), "button", "denied", "blade", "phrase", "ring", "peel", "best", "feast", "spill", "stakes", "music", "run"];
 export const skins = [20, 10, 5, 2.5, 1.25, 0.625, 0.3125, 0.2];
 
 export function script(name: string) {
@@ -65,6 +67,8 @@ export function script(name: string) {
     add(4, burst, { kind: "lost", deep: burst.deep, pot: 0, score: high.value, at },
       { ...start, phase: "over", score: high.value, best: high.value, kept: 1 });
     add(6.7, { ...start, phase: "ready", best: high.value });
+  } else if (name === "feast") {
+    add(0.2, shave(0.3), { ...pot(210, 0.3), ring: 1 }, { ...keep(4200, true), shapeRecord: "star" }, record, high);
   } else if (name === "spill") {
     add(0.2, burst, { kind: "lost", pot: 1369, deep: burst.deep, score: 0, at });
   } else if (name === "stakes") {

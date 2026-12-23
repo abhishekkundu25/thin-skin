@@ -1,4 +1,5 @@
 import type { GameEvent, LiquidId, Spot } from "../contract";
+import { feast, stamp, today } from "./fanfares";
 import { type Output, unit } from "./mix";
 import { note, pitch, Song, thinness } from "./song";
 
@@ -34,6 +35,8 @@ export class Score {
   }
 
   hear(events: readonly GameEvent[], now: number) {
+    let kept: EventOf<"kept"> | undefined;
+    let record: EventOf<"record"> | undefined;
     for (const e of events) {
       switch (e.kind) {
         case "run":
@@ -41,7 +44,7 @@ export class Score {
           if (e.phase === "over") {
             if (!this.over) this.break(now, 0, 1, 0);
             // The end card arrives after the burst. Its best already includes this run.
-            if (this.best > 0 && e.score > this.best) this.feast(Math.max(now, this.burst + 0.9), true);
+            if (this.best > 0 && e.score > this.best) feast(this.out, Math.max(now, this.burst + 0.9), true);
           } else if (e.phase === "start" && !this.over) {
             // The rules announce the start just after the first shave.
             this.song.quiet = false;
@@ -54,6 +57,7 @@ export class Score {
             this.out.cancel("count", now);
             this.out.cancel("ring", now);
             this.out.cancel("chord", now);
+            if (e.phase === "ready" && e.daily) today(this.out, Math.max(now, this.burst + breath));
           }
           break;
         case "heat": this.song.heat = unit(e.level); break;
@@ -77,19 +81,11 @@ export class Score {
           break;
         case "kept":
           this.keep(e, now);
+          kept = e;
           break;
-        case "record": {
-          if (now - this.lastRecord < 0.32) break;
-          this.lastRecord = now;
-          const at = Math.max(now, this.burst + breath);
-          if (e.what === "score") {
-            this.feast(at + 0.23, false);
-            break;
-          }
-          this.out.play("pearl", at + 0.086, 0.094, pitch(7), -0.23, 2, "ring");
-          this.out.play("crystal", at + 0.177, 0.099, pitch(e.what === "skin" ? 14 : 12), 0.24, 3, "ring");
+        case "record":
+          if (!record || e.what === "score") record = e;
           break;
-        }
         case "burst":
           this.break(now, e.deep, liquid(e.liquid), pan(e.at));
           break;
@@ -103,6 +99,17 @@ export class Score {
           this.lastDrop = now;
           this.out.play("drip", now, 0.038 + 0.098 * unit(e.strength), liquid(e.liquid), pan(e.at), 0);
           break;
+      }
+    }
+    // A single keep can break several records. Give the peel time to finish its ascent.
+    if (!this.over && (record || kept?.shapeRecord) && now - this.lastRecord >= 0.32) {
+      this.lastRecord = now;
+      const at = now + (kept?.peeled ? 0.78 : 0.23);
+      if (record?.what === "score") feast(this.out, at, false);
+      else if (kept?.shapeRecord) stamp(this.out, at, kept.shapeRecord);
+      else {
+        this.out.play("pearl", now + 0.086, 0.094, pitch(7), -0.23, 2, "ring");
+        this.out.play("crystal", now + 0.177, 0.099, pitch(record?.what === "skin" ? 14 : 12), 0.24, 3, "ring");
       }
     }
     this.song.advance(now);
@@ -186,22 +193,6 @@ export class Score {
         this.out.play("crystal", now + 0.23 + i * 0.085, 0.158 * 0.9 ** i, pitch(n), 0.6 - i * 0.2, 3, "chord");
       }
     }
-  }
-
-  private feast(at: number, finale: boolean) {
-    // A quick turn at the keep. Spread it out when the score rolls up at the end.
-    const beat = finale ? 0.27 : 0.095;
-    if (finale) {
-      this.out.play("land", at, 0.35, 1, 0, 4, "chord");
-      for (const [i, n] of [-5, 0, 4, 7].entries()) {
-        this.out.play("felt", at + i * 0.059, 0.187, pitch(n), 0.42 - 0.28 * i, 3, "chord");
-      }
-    }
-    for (const [i, n] of [9, 7, 4, 12].entries()) {
-      this.out.play("crystal", at + beat * i, finale ? 0.178 : 0.128, pitch(n), -0.45 + 0.3 * i, 3, "chord");
-    }
-    this.out.play("gold", at + 2 * beat, 0.139, 1, -0.76, 2, "chord");
-    this.out.play("gold", at + 3 * beat, 0.121, 1.002, 0.76, 2, "chord");
   }
 
   private break(now: number, deep: number, speed: number, side: number) {
