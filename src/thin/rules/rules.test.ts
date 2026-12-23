@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Command, GameEvent, Spot } from "../contract.ts";
+import { dayIn, dayOf, sayDay, seedOf } from "./day.ts";
 import { levelOf, shapeOf } from "./levels.ts";
 import { createRecords, type Keep } from "./records.ts";
 import { createRules, gripOf, type Game } from "./rules.ts";
@@ -312,6 +313,60 @@ describe("a run", () => {
     expect(stakes.at(-1)!).toBeLessThanOrEqual(1);
     one.keep();
     expect(one.last("dare")!.level).toBe(0);
+  });
+});
+
+describe("the run of a day", () => {
+  const DAY = "2026-12-24", jellies = (runs: number, grip: number, day = DAY) => {
+    const one = table(memory(runs));
+    one.commands.length = 0;
+    one.game.start(seedOf(day), HALF, grip, day);
+    one.step();
+    for (let i = 0; i < 8; i++) one.cut(0.05), one.keep(), one.step(0.5);
+    return one.commands.flatMap((command) => (command.kind === "hang" ? [{ ...command.order, id: 0 }] : []));
+  };
+
+  it("has the same jellies for everybody, however long they have played and on whatever screen", () => {
+    const usual = jellies(9, 1);
+    expect(usual).toHaveLength(9);
+    expect(jellies(0, 1)).toEqual(usual);
+    expect(jellies(2, 2.7)).toEqual(usual);
+    expect(jellies(9, 1, "2026-12-25")).not.toEqual(usual);
+    // The first one can be anything, and is another one on most days.
+    const days = Array.from({ length: 60 }, (_, i) => dayOf(new Date(2027, 0, 1 + i)));
+    expect(new Set(days.map((day) => shapeOf(seedOf(day), 1, Infinity))).size).toBeGreaterThan(9);
+  });
+
+  it("says so, and keeps the best of the day and how often it was played", () => {
+    const keep = memory(), one = table(keep), play = (skin: number) => {
+      one.game.start(seedOf(DAY), HALF, 1, DAY);
+      one.step();
+      one.cut(skin);
+      one.keep();
+      one.step(1);
+      one.burst();
+      return one.game.tally.score;
+    };
+    const scores = [play(1), play(0.2), play(0.7)];
+    expect(one.all("run").filter(({ phase }) => phase === "ready").map(({ daily }) => daily ?? false)).toEqual([false, true, true, true]);
+    expect(createRecords(keep).days).toEqual({ [DAY]: { score: Math.max(...scores), goes: 3 } });
+    // It counts for everything else as well.
+    expect(one.game.records.runs).toBe(8);
+    expect(one.game.records.best.skin).toBe(0.2);
+    // Any other run leaves it alone, and only the last days are remembered.
+    one.game.start(1, HALF);
+    one.step();
+    expect(one.last("run")!.daily).toBeUndefined();
+    const records = createRecords();
+    for (let i = 0; i < 25; i++) records.add({ ...one.game.tally, score: i }, dayOf(new Date(2027, 0, 1 + i)));
+    expect([Object.keys(records.days).length, records.days["2027-01-25"]?.score, records.days["2027-01-01"]]).toEqual([10, 24, undefined]);
+  });
+
+  it("can be sent to a friend, but none that has not come yet", () => {
+    const now = new Date(2026, 11, 24, 21), asks = (hash: string) => dayIn(hash, now);
+    expect([asks("#2026-12-24"), asks("#2026-12-20"), asks("#2026-12-25")]).toEqual(["2026-12-24", "2026-12-20", "2026-12-25"]);
+    for (const hash of ["", "#", "#2026-12-27", "#2026-13-40", "#2026-02-31", "#x", "#2026-12-24x"]) expect(asks(hash), hash).toBeNull();
+    expect([dayOf(now), sayDay("2026-12-24")]).toEqual(["2026-12-24", "24 December"]);
   });
 });
 

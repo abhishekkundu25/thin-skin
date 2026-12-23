@@ -8,6 +8,7 @@ import { next, openUp } from "./page/loading";
 import { keepStill, Pulse } from "./page/phone";
 import { readSettings, safely, writeSettings } from "./page/settings";
 import { createPicture } from "./picture";
+import { dayIn, dayOf, seedOf } from "./rules/day";
 import { shapeOf } from "./rules/levels";
 import type { Best } from "./rules/records";
 import { createRules, gripOf } from "./rules/rules";
@@ -26,10 +27,12 @@ const TAP = { time: 350, way: 10 } as const;
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const keep = safely(() => localStorage), settings = readSettings(keep, matchMedia("(prefers-reduced-motion: reduce)").matches);
 const rules = createRules({ read: () => keep.read(RECORDS), write: (text) => keep.write(RECORDS, text) });
+/** The day of which the run is played, or null for any other run. A friend can have sent one that is over. */
+let day = dayIn(location.hash, new Date());
 /** From which all jellies of a run come. The first of them is made first, so the page has to know it before it begins. */
-const dice = (): number => Math.floor(Math.random() * 1e9);
+const dice = (): number => (day ? seedOf(day) : Math.floor(Math.random() * 1e9));
 let seed = dice();
-const first = shapeOf(seed, 1, rules.records.runs);
+const first = shapeOf(seed, 1, day ? Infinity : rules.records.runs);
 await next("stage");
 const stand = openBench(canvas, [first, ...FILLED.filter((mould) => mould !== first)], keep.read(PLAIN) === navigator.userAgent), { bench, stage } = stand;
 const picture = createPicture(stage, bench), sound = createSound(), pulse = new Pulse();
@@ -52,6 +55,13 @@ const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, set
   onResume: () => halt(false),
   onPress: () => sound.button(),
   onBest: () => picture.celebrate(),
+  onDay() {
+    day = day ? null : dayOf(new Date());
+    // Whoever has left the run of a friend does not want it again when the page is loaded.
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    seed = dice();
+    begin(page.showing === "title" ? "title" : "ready");
+  },
   swipe,
   onSettings(changed) {
     writeSettings(keep, changed);
@@ -66,12 +76,19 @@ function apply(): void {
   picture.still = settings.calm;
 }
 
+/** The last day of which the run was begun, to go on with the next one when the page is open over midnight. */
+let begun = dayOf(new Date());
+
 /** Hangs up the first jelly of a run, which begins with the first cut. */
 function begin(showing: "title" | "ready"): void {
+  const today = dayOf(new Date());
+  if (day === begun) day = today;
+  begun = today;
   before = rules.records.best;
   grip = gripOf(innerHeight / (2 * bench.half.y), isFinger);
   if (showing === "ready") seed = dice();
-  rules.start(seed, bench.half, grip);
+  rules.start(seed, bench.half, grip, day);
+  page.begin(day);
   page.show(showing);
 }
 

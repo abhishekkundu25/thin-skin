@@ -8,8 +8,8 @@ type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 
 /** What the page may look at besides the events. */
 export interface Game extends Rules {
-  /** `grip` is how much farther out lines are, see `gripOf`. */
-  start(seed: number, half: Spot, grip?: number): void;
+  /** `grip` is how much farther out lines are, see `gripOf`, and `day` that of which it is the run, whose seed it has to be. */
+  start(seed: number, half: Spot, grip?: number, day?: string | null): void;
   /** The picture has another shape: whatever hangs there next has to fit into it. */
   resize(half: Spot): void;
   readonly records: Records;
@@ -41,7 +41,7 @@ interface Hanging {
 
 export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   const records = createRecords(keep);
-  let seed = 0, half: Spot = { x: 1, y: 1 }, grip = 1, number = 0, ids = 0, wants = false;
+  let seed = 0, half: Spot = { x: 1, y: 1 }, grip = 1, day: string | null = null, number = 0, ids = 0, wants = false;
   let phase: "off" | "ready" | "run" | "over" = "off", hanging: Hanging | null = null;
   /** Seconds until what was kept is taken away, until the next jelly comes, and whether the run begins anew with it. */
   let leaves = Infinity, wait = Infinity, anew = false;
@@ -60,7 +60,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   const ringOf = (bare: number) => Math.min(1, bare / (tuning.peeled - tuning.wide * grip)) ** tuning.evenly;
 
   function hang(): void {
-    const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs), id = ++ids;
+    const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs, day !== null), id = ++ids;
     hanging = { id, mould: level.order.mould, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need, ...(level.times > 1 && { times: level.times }) }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
@@ -71,7 +71,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     phase = "ready";
     number = heat = 0;
     tally = empty();
-    events.push({ kind: "run", phase, score: 0, best: records.best.score, kept: 0 });
+    events.push({ kind: "run", phase, score: 0, best: records.best.score, kept: 0, ...(day && { daily: true }) });
     hang();
   }
 
@@ -109,7 +109,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   function keepIt(peeled: boolean): void {
     if (!hanging || phase !== "run" || !hanging.pot) return;
     const gain = Math.round(hanging.pot * (peeled ? tuning.prize : 1)), skin = hanging.skin!, { at, mould } = hanging, news = records.keep(mould, { skin, pot: gain, peeled });
-    tally = { ...tally, score: tally.score + gain, kept: tally.kept + 1, pot: Math.max(tally.pot, gain), skin: Math.min(tally.skin ?? Infinity, skin), news: news ? [...tally.news, news] : tally.news };
+    tally = { ...tally, score: tally.score + gain, kept: tally.kept + 1, pot: Math.max(tally.pot, gain), skin: Math.min(tally.skin ?? Infinity, skin), news: news ? [...tally.news, news] : tally.news, row: [...tally.row, { mould, peeled }] };
     events.push({ kind: "kept", gain, score: tally.score, thinnest: skin, peeled, at, ...(news && { shapeRecord: mould, news: news.what }) }, { kind: "dare", level: 0 });
     // In the first run all of them would be broken all the time.
     if (records.runs > 0) {
@@ -132,7 +132,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
 
   function burst(event: Of<"burst">): void {
     if (!hanging || event.id !== hanging.id || phase === "over") return;
-    const { pot, times, need, ring } = hanging, { deep, at, before = Infinity } = event;
+    const { pot, times, need, ring, mould } = hanging, { deep, at, before = Infinity } = event;
     hanging = null;
     commands.push({ kind: "time", pace: BURST.held, over: 0.03 });
     held = BURST.seconds;
@@ -144,9 +144,9 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       return;
     }
     const skin = Math.min(need, grip * BESIDE.most, Math.max(grip * BESIDE.least, deep));
-    tally = { ...tally, lost: pot, deep, farther: deep + skin, pays: gainOf(times, skin, before), ring, ...giftAfter(number, tuning) };
+    tally = { ...tally, lost: pot, deep, farther: deep + skin, pays: gainOf(times, skin, before), ring, burst: mould, ...giftAfter(number, tuning) };
     phase = "over";
-    records.add(tally);
+    records.add(tally, day);
     events.push({ kind: "lost", pot, deep, score: tally.score, at }, { kind: "run", phase, score: tally.score, best: records.best.score, kept: tally.kept });
   }
 
@@ -161,8 +161,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     get can() {
       return hanging !== null && hanging.pot > 0;
     },
-    start(newSeed, size, newGrip = 1) {
-      [seed, half, grip, bar, wants, anew, leaves, held] = [newSeed, size, newGrip, records.best, false, false, Infinity, Infinity];
+    start(newSeed, size, newGrip = 1, newDay = null) {
+      [seed, half, grip, day, bar, wants, anew, leaves, held] = [newSeed, size, newGrip, newDay, records.best, false, false, Infinity, Infinity];
       [commands, events] = [[{ kind: "time", pace: 1, over: 0 }], []];
       ready();
     },
@@ -201,4 +201,4 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   };
 }
 
-const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0, farther: 0, pays: 0, ring: 0, toGift: 0, gift: "honey", news: [] });
+const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0, farther: 0, pays: 0, ring: 0, toGift: 0, gift: "honey", news: [], row: [], burst: null });

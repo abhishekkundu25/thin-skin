@@ -24,6 +24,14 @@ export interface ShapeBest {
   readonly peeled: boolean;
 }
 
+/** What somebody made of the run of a day. */
+export interface DayBest {
+  readonly score: number;
+  readonly goes: number;
+}
+/** So many days are remembered. */
+const DAYS = 10;
+
 /** Something that was done with a shape for the first time, or better than ever. `value` is how thin it was, or what it was worth. */
 export interface News {
   readonly mould: MouldId;
@@ -46,6 +54,9 @@ export interface Tally extends Best {
   readonly toGift: number;
   readonly gift: LiquidId;
   readonly news: readonly News[];
+  /** The jellies that were kept, in their order, and the one that burst. */
+  readonly row: readonly { readonly mould: MouldId; readonly peeled: boolean }[];
+  readonly burst: MouldId | null;
 }
 
 export interface Records {
@@ -54,7 +65,10 @@ export interface Records {
   readonly best: Best;
   /** Each shape that was ever kept. */
   readonly shapes: Readonly<Partial<Record<MouldId, ShapeBest>>>;
-  add(tally: Tally): void;
+  /** The last days of which the run was played, by their date. */
+  readonly days: Readonly<Record<string, DayBest>>;
+  /** A run is over. `day` if it was that of a day. */
+  add(tally: Tally, day?: string | null): void;
   /** A jelly was kept. Returns the best news about its shape, if there are any. */
   keep(mould: MouldId, now: ShapeBest): News | null;
 }
@@ -62,20 +76,21 @@ export interface Records {
 const count = (value: unknown): number => (typeof value === "number" && value > 0 && Number.isFinite(value) ? value : 0);
 
 export function createRecords(keep?: Keep): Records {
-  let runs = 0, best: Best = { score: 0, skin: null, pot: 0 }, shapes: Records["shapes"] = {};
+  let runs = 0, best: Best = { score: 0, skin: null, pot: 0 }, shapes: Records["shapes"] = {}, days: Records["days"] = {};
   try {
     // Nobody can trust what a storage gives back, so anything odd in it counts as nothing.
-    const found = JSON.parse(keep?.read() ?? "{}") as (Partial<Record<"runs" | "score" | "skin" | "pot", unknown>> & { shapes?: Record<string, Partial<Record<keyof ShapeBest, unknown>> | null> }) | null;
+    const found = JSON.parse(keep?.read() ?? "{}") as (Partial<Record<"runs" | "score" | "skin" | "pot", unknown>> & { shapes?: Record<string, Partial<Record<keyof ShapeBest, unknown>> | null>; days?: Record<string, Partial<Record<keyof DayBest, unknown>> | null> }) | null;
     runs = count(found?.runs);
     best = { score: count(found?.score), skin: count(found?.skin) || null, pot: count(found?.pot) };
     shapes = Object.fromEntries(SHAPES.flatMap((mould) => {
       const one = found?.shapes?.[mould], skin = count(one?.skin);
       return skin ? [[mould, { skin, pot: count(one?.pot), peeled: one?.peeled === true }]] : [];
     }));
+    days = Object.fromEntries(Object.entries(found?.days ?? {}).flatMap(([day, one]) => (count(one?.goes) && /^\d{4}-\d\d-\d\d$/.test(day) ? [[day, { score: count(one?.score), goes: count(one?.goes) }]] : [])));
   } catch {
     // As if nobody had played.
   }
-  const write = () => keep?.write(JSON.stringify({ runs, ...best, shapes }));
+  const write = () => keep?.write(JSON.stringify({ runs, ...best, shapes, days }));
   return {
     get runs() {
       return runs;
@@ -86,8 +101,12 @@ export function createRecords(keep?: Keep): Records {
     get shapes() {
       return shapes;
     },
-    add({ score, skin, pot }) {
+    get days() {
+      return days;
+    },
+    add({ score, skin, pot }, day) {
       runs++;
+      if (day) days = Object.fromEntries([...Object.entries(days).filter(([one]) => one !== day), [day, { score: Math.max(score, days[day]?.score ?? 0), goes: (days[day]?.goes ?? 0) + 1 }] as const].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, DAYS));
       best = { score: Math.max(best.score, score), skin: skin === null ? best.skin : Math.min(best.skin ?? Infinity, skin), pot: Math.max(best.pot, pot) };
       write();
     },

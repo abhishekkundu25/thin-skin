@@ -49,7 +49,7 @@ test("a number is told in tenths, below one in hundredths, and what is there is 
   expect([12.34, 3, 1.04, 0.996, 0.994, 0.5, 0.021, 0.004].map(inMillimetres)).toEqual(["12.3", "3.0", "1.0", "1.0", "0.99", "0.50", "0.02", "0.01"]);
 });
 
-const tally = (more: Partial<Tally> = {}): Tally => ({ score: 900, skin: 0.5, pot: 400, cuts: 9, kept: 3, lost: 50, deep: 0.42, farther: 0.73, pays: 606, ring: 0, toGift: 1, gift: "cherry", news: [], ...more });
+const tally = (more: Partial<Tally> = {}): Tally => ({ score: 900, skin: 0.5, pot: 400, cuts: 9, kept: 3, lost: 50, deep: 0.42, farther: 0.73, pays: 606, ring: 0, toGift: 1, gift: "cherry", news: [], row: [], burst: null, ...more });
 
 test("the end names the nearest thing to go for, never one that is far away", () => {
   const says = (more: Partial<Tally>, best: number) => new Help(() => 10).end(tally(more), { score: best }, {}).goal;
@@ -122,7 +122,7 @@ test("help comes back when somebody fails at the same thing twice, and goes agai
 
 test("a record that is within reach is told once it would fall, and never one that is none", () => {
   const known = { best: { score: 1000, skin: 0.3, pot: 400 }, shapes: { duck: { skin: 0.6, pot: 90, peeled: false } } };
-  const says = (more: Partial<Parameters<typeof stakes>[0]>, records: Parameters<typeof stakes>[1] = known) => stakes({ score: 100, pot: 50, skin: 0.9, mould: "duck", thinnest: Infinity, ...more }, records);
+  const says = (more: Partial<Parameters<typeof stakes>[0]>, records: Parameters<typeof stakes>[1] = known) => stakes({ score: 100, pot: 50, skin: 0.9, mould: "duck", thinnest: Infinity, today: null, ...more }, records);
   expect(says({ score: 700, pot: 300 })).toBeNull();
   expect(says({ score: 700, pot: 301 })).toBe("a new best if you keep it");
   expect(says({ skin: 0.2 })).toBe("your thinnest if you keep it");
@@ -133,6 +133,19 @@ test("a record that is within reach is told once it would fall, and never one th
   // It is one already, or there was none before.
   expect(says({ score: 1200, pot: 300 })).toBeNull();
   expect(says({ pot: 300, skin: 0.1 }, { best: { score: 0, skin: null, pot: 0 }, shapes: {} })).toBeNull();
+});
+
+test("the run of a day has a best of its own to beat, and the first go is there to be sent", () => {
+  const best = 9000, says = (score: number, today: number | null, lost = 0) => new Help(() => 10).end(tally({ score, lost }), { score: best }, {}, today).goal;
+  expect(says(900, 0)).toBe("Send it: a friend gets the same jellies");
+  expect(says(900, 700)).toBe("Your best today, 200 above the last");
+  expect(says(900, 1000, 101)).toBe("Keep would have made it your best today");
+  expect(says(900, 1000)).toBe("100 short of your best today");
+  expect(says(9100, 1000)).toBe("New best, 100 above the old one");
+  // Any other run knows nothing of it.
+  expect(says(900, null)).toBe("One more jelly, then red honey ×2");
+  const now = { score: 700, pot: 400, skin: 0.9, mould: "duck", thinnest: Infinity } as const, records = { best: { score: best, skin: 0.1, pot: 9000 }, shapes: {} };
+  expect([stakes({ ...now, today: 1000 }, records), stakes({ ...now, today: 0 }, records), stakes({ ...now, today: null }, records)]).toEqual(["your best today if you keep it", null, null]);
 });
 
 test("what is new about a shape is told when it is kept, and the best of it at the end", () => {

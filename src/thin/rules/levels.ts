@@ -67,10 +67,16 @@ function lineAt(heat: number, { line: { first, hot, last }, heat: { full } }: Tu
   return heat < full ? first + ((hot - first) * heat) / full : last + (hot - last) * Math.exp((full - heat) / full);
 }
 
-/** The jelly with this number in a run, counted from 1, that has so much heat by now, for somebody who has played so many `runs`. */
-export function levelOf(number: number, seed: number, half: Spot, grip: number, heat: number, tuning: Tuning, runs: number): Level {
+/** Whoever plays the run of a day gets all shapes, as if they had played for ever. */
+const ALL = Infinity;
+
+/**
+ * The jelly with this number in a run, counted from 1, that has so much heat by now, for somebody who has played so many `runs`.
+ * That of a day is the same for everybody, but for the line on the first jellies that somebody ever sees.
+ */
+export function levelOf(number: number, seed: number, half: Spot, grip: number, heat: number, tuning: Tuning, runs: number, isDaily = false): Level {
   const { set } = tuning, dice: Random = random(seed, 5, number), place = (number - 1) % set.length, round = Math.floor((number - 1) / set.length), isGift = place === set.length - 1;
-  const mould = shapeOf(seed, number, runs);
+  const mould = shapeOf(seed, number, isDaily ? ALL : runs);
   // One new thing in each set: at first only shapes, then they swing, then turn faster, then lean, and then swing faster.
   const grows = (from: number, [still, first, most]: readonly [number, number, number]) => (isGift || round < from ? still : first + (most - first) * Math.min(1, (round - from + 0.25 * place) / 3));
   const side = dice.chance(0.5) ? 1 : -1, { swing, turn, lean, beat } = MOVES;

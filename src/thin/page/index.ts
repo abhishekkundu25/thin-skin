@@ -1,7 +1,9 @@
 /** Everything on the page but the jelly. It only listens, and says when somebody presses something. */
 import type { GameEvent, Order, Spot } from "../contract";
+import { dayOf } from "../rules/day";
 import { newIn } from "../rules/levels";
 import type { Best, Records, Tally } from "../rules/records";
+import { Chip } from "./chip";
 import { Digits } from "./digits";
 import { add } from "./dom";
 import { Hud } from "./hud";
@@ -30,6 +32,8 @@ export interface PageHooks {
   onResume(): void;
   onSettings(settings: Settings): void;
   onPress(): void;
+  /** Goes over to the run of the day, or back to any others. */
+  onDay(): void;
   /** The points of a run go past the best of all before it. */
   onBest(): void;
   /** Where one can swipe off a slice of what hangs there now, from one place of the bench to another. */
@@ -43,6 +47,8 @@ export interface Page {
   hear(events: readonly GameEvent[]): void;
   frame(real: number): void;
   show(showing: Showing): void;
+  /** What comes is the run of this day, or with null any other. Call it before `show`. */
+  begin(day: string | null): void;
   /** What hangs there from now on. `grip` is how much farther out lines are here than for a mouse. */
   hang(order: Order, grip: number): void;
   /** Call it right after the game was drawn. */
@@ -82,7 +88,11 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
   title.setAttribute("aria-label", NAME.map(([word]) => word).join(" "));
   for (const [word, skin, core] of NAME) title.append(tubeLine(word, skin, core));
   const letters = [...title.querySelectorAll<HTMLElement>(".tubes > span")];
-  const goal = add(root, "goal", "p", "Shave off jelly, spare the honey"), kept = add(root, "kept", "p");
+  const goal = add(root, "goal", "p"), kept = add(root, "kept", "p");
+  const chip = new Chip(root, () => {
+    hooks.onPress();
+    hooks.onDay();
+  });
 
   const end = add(root, "end"), total = new Digits(end, "total", "tube", "centre"), judged = add(end, "judged", "p"), better = add(end, "better", "p");
   const hint = add(root, "hint", "div", "<span><i></i></span><b></b>"), [light, hinted] = [...hint.children] as [HTMLElement, HTMLElement];
@@ -112,6 +122,8 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
   });
 
   let showing: Showing = "title", waits = Infinity;
+  /** The day of which it is the run, and the best of that day before it. */
+  let day: string | null = null, today: number | null = null;
   /** The points of a new best, until they are counted past the old one. */
   let best: number | null = null;
   const isWaiting = () => showing === "title" || showing === "ready";
@@ -167,6 +179,12 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       // Never more than two sentences at once.
       root.classList.toggle("hinted", hinted.textContent !== "");
     },
+    begin(newDay) {
+      hud.day = day = newDay;
+      today = hud.today;
+      chip.show(day, !records.days[dayOf(new Date())]);
+      chip.allow(records.runs > 0 || day !== null);
+    },
     show(now) {
       const was = showing;
       showing = now;
@@ -175,9 +193,10 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       hint.classList.remove("shown");
       root.classList.remove("hinted");
       const { isNew } = help;
-      hinted.textContent = begin({ isFirst: records.runs === 0, isNew, isTitle: now === "title", isFinger: hooks.isFinger(), coming: newIn(records.runs) });
+      hinted.textContent = begin({ isFirst: records.runs === 0, isNew, isTitle: now === "title", isFinger: hooks.isFinger(), coming: day ? null : newIn(records.runs) });
       waits = !isWaiting() ? Infinity : now === "title" || hinted.textContent ? HINTS.title : HINTS.again;
-      goal.hidden = !isNew;
+      goal.hidden = !isNew && !day;
+      goal.textContent = isNew ? "Shave off jelly, spare the honey" : "The same jellies for everybody";
       if (now === "play") {
         root.classList.remove("told");
         photo.hide();
@@ -189,15 +208,15 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
         const { score, skin } = records.best, isSeen = photo.open();
         // What stands below the loupe need not be said twice.
         kept.classList.toggle("alone", !photo.isShown);
-        kept.innerHTML = score ? `<span>Best <b>${number(score)}</b></span>${skin === null || isSeen ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
-        if (!isCalm()) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
+        kept.innerHTML = today ? `<span>Best today <b>${number(today)}</b></span>` : score ? `<span>Best <b>${number(score)}</b></span>${skin === null || isSeen ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
+        if (!isCalm() && was !== now) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
       }
       // The letters drip away, as thick as honey does.
       if (was === "title" && now !== "title" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], now === "play" ? { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" } : { duration: 200, easing: "ease-in", fill: "both" }));
     },
     hang: (order, grip) => hud.hang(order, grip),
     tell(tally, before) {
-      const { goal: near, isReached, how } = help.end(tally, before, records.shapes);
+      const { goal: near, isReached, how } = help.end(tally, before, records.shapes, today);
       total.set(0);
       best = before.score && tally.score > before.score ? tally.score : null;
       if (best) total.roll(before.score, COUNTS.old, true);
@@ -211,7 +230,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       root.classList.add("told");
       shelf.fill(tally.news);
       shelf.mark(null);
-      photo.show();
+      photo.show(day ? { day, score: tally.score, go: records.days[day]?.goes ?? 1, row: tally.row, burst: tally.burst } : null);
       if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
     },
     refuse: () => hud.refuse(),

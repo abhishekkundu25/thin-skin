@@ -1,13 +1,14 @@
 import type { MouldId } from "../../core/types.ts";
 import type { GameEvent, Spot } from "../contract.ts";
-import type { Records } from "../rules/records.ts";
+import { sayDay } from "../rules/day.ts";
+import type { Records, Tally } from "../rules/records.ts";
 import { add } from "./dom";
 import { isCalm, play, spring } from "./motion";
 import { OUTLINES } from "./outlines.ts";
 import type { Keep } from "./settings.ts";
 import { drawTubes, tubeLine } from "./tubes";
 import { setLine } from "./letters";
-import { inMillimetres, nameOf } from "./words";
+import { inMillimetres, nameOf, number } from "./words";
 
 /** Seconds after a cut: the slice has just come off, and the light still runs along the face. */
 const WAIT = 0.1;
@@ -19,6 +20,17 @@ const KEPT = { key: "thin-skin.skin.", side: 320, quality: 0.85 } as const;
 const DEAF = 800;
 /** Of the picture that is sent. */
 const CARD = { width: 1080, height: 1350 } as const;
+const FONT = 'ui-rounded, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif';
+
+/** What a friend is sent of the run of a day. */
+export interface Result {
+  readonly day: string;
+  readonly score: number;
+  /** Which go it was, from 1 on. */
+  readonly go: number;
+  readonly row: Tally["row"];
+  readonly burst: MouldId | null;
+}
 
 /** The square of the game that a loupe over a place shows, in pixels, all of it inside. */
 export function squareAt(at: Spot, half: Spot, width: number, height: number): readonly [x: number, y: number, side: number] {
@@ -42,6 +54,8 @@ export class Photo {
   private seen = Infinity;
   /** When it came. */
   private since = 0;
+  /** What came of the run of a day, while the loupe shows that. */
+  private result: Result | null = null;
   private skin = Infinity;
   private newest = Infinity;
   private coming: { readonly at: Spot; readonly skin: number; wait: number } | null = null;
@@ -53,7 +67,7 @@ export class Photo {
     this.button.type = "button";
     this.button.append(this.shown[0]);
     this.number = add(this.button, "engraved");
-    add(this.button, "send", "span", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5L16 7.5M6 12v6.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>`);
+    add(this.button, "send", "span", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5L16 7.5M6 12v6.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V12"/></svg><b>Send</b>`);
     this.button.onclick = () => {
       if (this.seen === Infinity || performance.now() - this.since < DEAF) return;
       onPress();
@@ -109,12 +123,12 @@ export class Photo {
     this.settle();
   }
 
-  /** The thinnest skin of the run. Without one the loupe stays away. */
-  show(): void {
+  /** The thinnest skin of the run, and what came of it if it was that of a day. Without a skin the loupe stays away. */
+  show(result: Result | null): void {
     if (this.skin === Infinity) return;
     this.shown[1].drawImage(this.best[0], 0, 0);
     this.say("thinnest", this.skin);
-    this.come();
+    this.come(result);
   }
 
   /** On the title: the thinnest that there is a picture of. Returns whether nothing was ever thinner. */
@@ -161,7 +175,9 @@ export class Photo {
     this.button.setAttribute("aria-label", text);
   }
 
-  private come(): void {
+  private come(result: Result | null = null): void {
+    this.result = result;
+    this.button.classList.toggle("daily", result !== null);
     const isThere = this.button.classList.contains("shown");
     this.button.classList.add("shown");
     if (!isThere) this.since = performance.now();
@@ -175,48 +191,85 @@ export class Photo {
     return this.button.classList.contains("shown");
   }
 
-  /** As something that one can send to somebody. */
+  /** As something that one can send to somebody: the loupe, and below it how thin it is, or how far one got on that day. */
   private draw(): HTMLCanvasElement {
-    const [canvas, c] = canvasOf(CARD.width, CARD.height), { width, height } = CARD, middle = { x: width / 2, y: 560 }, reach = 430;
-    const night = c.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, 900);
+    const [canvas, c] = canvasOf(CARD.width, CARD.height), { result } = this, middle = CARD.width / 2;
+    const night = c.createRadialGradient(middle, 560, 0, middle, 560, 900);
     night.addColorStop(0, "#4a2913");
     night.addColorStop(0.55, "#1d0f07");
     night.addColorStop(1, "#0a0605");
     c.fillStyle = night;
-    c.fillRect(0, 0, width, height);
-    c.save();
-    c.beginPath();
-    c.arc(middle.x, middle.y, reach, 0, 2 * Math.PI);
-    c.clip();
-    c.imageSmoothingQuality = "high";
-    c.drawImage(this.shown[0], middle.x - reach, middle.y - reach, 2 * reach, 2 * reach);
-    c.restore();
-    const brass = c.createLinearGradient(0, middle.y - reach, 0, middle.y + reach);
-    ["#fff0c4", "#c98a34", "#7a4513", "#f3c877"].forEach((stop, i) => brass.addColorStop(i / 3, stop));
-    c.lineWidth = 20;
-    c.strokeStyle = brass;
-    c.beginPath();
-    c.arc(middle.x, middle.y, reach + 8, 0, 2 * Math.PI);
-    c.stroke();
-    const text = inMillimetres(this.seen), size = 1.5, wide = setLine(text, 1.4).width * size;
-    drawTubes(c, text, middle.x - wide / 2 - 50, 1220, size, 1);
-    c.textAlign = "left";
-    c.fillStyle = "#ffe2bc";
-    c.font = '500 54px ui-rounded, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif';
-    c.fillText("mm", middle.x + wide / 2 - 14, 1220);
-    c.textAlign = "center";
-    c.fillStyle = "rgb(255 226 188 / 0.6)";
-    c.font = '500 34px ui-rounded, "SF Pro Rounded", "Avenir Next", system-ui, sans-serif';
-    c.fillText("Thin Skin", middle.x, 1302);
+    c.fillRect(0, 0, CARD.width, CARD.height);
+    const write = (text: string, y: number, size: number, colour: string) => {
+      c.textAlign = "center";
+      c.fillStyle = colour;
+      c.font = `600 ${size}px ${FONT}`;
+      c.fillText(text, middle, y);
+    };
+    if (!result) {
+      this.glass(c, middle, 560, 430);
+      const text = inMillimetres(this.seen), wide = setLine(text, 1.4).width * 1.5;
+      drawTubes(c, text, middle - wide / 2 - 50, 1220, 1.5, 1);
+      write("mm", 1220, 54, "#ffe2bc");
+      write("Thin Skin", 1302, 34, "rgb(255 226 188 / 0.6)");
+      return canvas;
+    }
+    const { day, score, go, row, burst } = result, points = String(score), size = Math.min(1.7, 900 / setLine(points, 3).width);
+    write(`Thin Skin, ${sayDay(day)}`, 104, 46, "#fff3df");
+    write(go === 1 ? "first go" : `go ${go}`, 158, 34, "rgb(255 226 188 / 0.7)");
+    this.glass(c, middle, 520, 310);
+    write(`thinnest ${inMillimetres(this.seen)} mm`, 912, 40, "#ffe2bc");
+    drawTubes(c, points, middle - (size * setLine(points, 3).width) / 2, 1122, size, 2.2);
+    // How far one got: each jelly that was kept, and the one that burst.
+    const all = [...row.map(({ mould, peeled }) => ({ mould, how: peeled ? "peeled" : "kept" })), ...(burst ? [{ mould: burst, how: "burst" }] : [])], cell = Math.min(92, 940 / all.length);
+    all.forEach(({ mould, how }, i) => {
+      const [jelly, honey] = OUTLINES[mould]!;
+      c.save();
+      c.translate(middle + (i - all.length / 2) * cell + 0.07 * cell, 1172);
+      c.scale((0.86 * cell) / 40, (0.86 * cell) / 40);
+      c.lineWidth = 1.7;
+      c.strokeStyle = how === "burst" ? "#ff8f66" : how === "peeled" ? "#ffe9b0" : "rgb(255 226 188 / 0.85)";
+      c.fillStyle = how === "peeled" ? "#ffb233" : "rgb(255 226 188 / 0.1)";
+      c.fill(new Path2D(jelly));
+      c.stroke(new Path2D(jelly));
+      c.fillStyle = how === "peeled" ? "#ffdc8c" : how === "burst" ? "rgb(255 90 60 / 0.35)" : "#f59a16";
+      c.fill(new Path2D(honey));
+      c.restore();
+    });
+    write(location.host + location.pathname.replace(/\/$/, ""), 1322, 28, "rgb(255 226 188 / 0.5)");
     return canvas;
   }
 
+  /** What the loupe shows, in a ring of brass. */
+  private glass(c: CanvasRenderingContext2D, x: number, y: number, reach: number): void {
+    c.save();
+    c.beginPath();
+    c.arc(x, y, reach, 0, 2 * Math.PI);
+    c.clip();
+    c.imageSmoothingQuality = "high";
+    c.drawImage(this.shown[0], x - reach, y - reach, 2 * reach, 2 * reach);
+    c.restore();
+    const brass = c.createLinearGradient(0, y - reach, 0, y + reach);
+    ["#fff0c4", "#c98a34", "#7a4513", "#f3c877"].forEach((stop, i) => brass.addColorStop(i / 3, stop));
+    c.lineWidth = reach / 21;
+    c.strokeStyle = brass;
+    c.beginPath();
+    c.arc(x, y, reach * 1.02, 0, 2 * Math.PI);
+    c.stroke();
+  }
+
+  /** The words that go with it. Whoever opens the address of a day gets the jellies of that day. */
+  private get message(): string {
+    const { result, seen } = this, page = location.origin + location.pathname, skin = `${inMillimetres(seen)} mm`;
+    return result ? `Thin Skin, ${sayDay(result.day)}: ${number(result.score)} points, thinnest ${skin}. The same jellies for you: ${page}#${result.day}` : `Thin Skin, ${skin} over the honey: ${page}`;
+  }
+
   private async send(): Promise<void> {
-    const blob = await new Promise<Blob | null>((done) => this.draw().toBlob(done, "image/png"));
+    const text = this.message, name = this.result?.day ?? `${inMillimetres(this.seen)}mm`, blob = await new Promise<Blob | null>((done) => this.draw().toBlob(done, "image/png"));
     if (!blob) return;
-    const file = new File([blob], `thin-skin-${inMillimetres(this.seen)}mm.png`, { type: "image/png" });
+    const file = new File([blob], `thin-skin-${name}.png`, { type: "image/png" });
     try {
-      if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+      if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], text });
     } catch (error) {
       // Somebody has thought better of it. Anything else is a browser that cannot do what it says.
       if ((error as Error).name === "AbortError") return;
@@ -224,5 +277,7 @@ export class Photo {
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    const isCopied = await navigator.clipboard?.writeText(text).then(() => true, () => false);
+    this.number.replaceChildren(isCopied ? "saved, now paste the link" : "saved");
   }
 }

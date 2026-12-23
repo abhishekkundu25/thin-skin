@@ -45,12 +45,26 @@ const CLOSE = 0.8;
 /** How far the ring has to be closed for one or two more cuts to close it, and up to how many millimetres a burst was a near miss. */
 const RING = { one: 0.9, two: 0.75 } as const, MISS = 1.5;
 
-/**
- * What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. `thinnest` is
- * that of all that was kept in this run, which counts as well.
- */
-export function stakes({ score, pot, skin, mould, thinnest }: { readonly score: number; readonly pot: number; readonly skin: number; readonly mould: MouldId; readonly thinnest: number }, { best, shapes }: Pick<Records, "best" | "shapes">): string | null {
-  if (best.score && score <= best.score && score + pot > best.score) return "a new best if you keep it";
+/** What hangs there while a run is on: its points, the pot and the thinnest skin of the jelly at hand, and what it had to beat. */
+export interface Stakes {
+  readonly score: number;
+  readonly pot: number;
+  readonly skin: number;
+  readonly mould: MouldId;
+  /** The thinnest of all that was kept in this run, which counts as well. */
+  readonly thinnest: number;
+  /** The best of the day, or null if it is not the run of a day. */
+  readonly today: number | null;
+}
+
+/** Whether keeping it lifts the points over something that was not beaten yet. */
+const passes = ({ score, pot }: Stakes, best: number | null): boolean => !!best && score <= best && score + pot > best;
+
+/** What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. */
+export function stakes(now: Stakes, { best, shapes }: Pick<Records, "best" | "shapes">): string | null {
+  const { skin, mould, thinnest, today } = now;
+  if (passes(now, best.score)) return "a new best if you keep it";
+  if (passes(now, today)) return "your best today if you keep it";
   if (best.skin !== null && skin < Math.min(best.skin, thinnest)) return "your thinnest if you keep it";
   return skin < (shapes[mould]?.skin ?? 0) ? `your thinnest ${nameOf(mould)} if you keep it` : null;
 }
@@ -132,8 +146,11 @@ export class Help {
     return isFirst ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
   }
 
-  /** After a run, which had to beat the best one before it. `shapes` are those that were kept by now. */
-  end(tally: Tally, { score: best }: Pick<Best, "score">, shapes: Records["shapes"]): Ending {
+  /**
+   * After a run, which had to beat the best one before it. `shapes` are those that were kept by now, and `today` is the best of
+   * the day before it, or null if it was not the run of a day.
+   */
+  end(tally: Tally, { score: best }: Pick<Best, "score">, shapes: Records["shapes"], today: number | null = null): Ending {
     const { score, lost, deep, farther, pays } = tally, away = (skin: number) => `${inMillimetres(skin)} mm farther ${this.isNew ? "from the honey" : "out"}`;
     this.thick = 0;
     this.spilled = lost > score ? this.spilled + 1 : 0;
@@ -142,6 +159,11 @@ export class Help {
     const next = (goal: string): Ending => ({ goal, isReached: false, how }), keep = `Keep would have saved ${number(lost)} points`;
     if (best && score > best) return { goal: `New best, ${number(score - best)} above the old one`, isReached: true, how };
     if (best && score + lost > best) return next("Keep would have made it a new best");
+    if (today) {
+      if (score > today) return { goal: `Your best today, ${number(score - today)} above the last`, isReached: true, how };
+      if (score + lost > today) return next("Keep would have made it your best today");
+      if (score >= CLOSE * today) return next(`${number(today - score)} short of your best today`);
+    } else if (today === 0 && score) return next("Send it: a friend gets the same jellies");
     if (best && score >= CLOSE * best) return next(score === best ? "Exactly your best" : `${number(best - score)} short of your best`);
     if (this.spilled >= AGAIN) return next(keep);
     const news = newsAfter(tally, shapes);

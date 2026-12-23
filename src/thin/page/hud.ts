@@ -47,6 +47,8 @@ export class Hud {
   private keptThin = Infinity;
   /** The first jelly that somebody ever sees hangs there. */
   private isFirst = false;
+  /** The day of which it is the run, or null. */
+  day: string | null = null;
   private hasKept = false;
   /** The burst at hand costs nothing. */
   private isFree = false;
@@ -210,7 +212,7 @@ export class Hud {
     this.fly(gain, pot, ring);
     this.thinnest = Math.min(this.thinnest, skin);
     // As long as it is true, which is until the jelly is gone.
-    const told = stakes({ score: this.score.value, pot, skin: this.thinnest, mould: this.mould, thinnest: this.keptThin }, this.records);
+    const told = stakes({ score: this.score.value, pot, skin: this.thinnest, mould: this.mould, thinnest: this.keptThin, today: this.today }, this.records);
     if (told) this.gold(told, Infinity);
   }
 
@@ -288,12 +290,17 @@ export class Hud {
     if (!isCalm()) play(this.best, spring((p) => ({ transform: `scale(${1.25 - 0.25 * p})` }), 1.5), { duration: 600 });
   }
 
+  /** The best of the day by now, or null if it is not the run of a day. */
+  get today(): number | null {
+    return this.day ? (this.records.days[this.day]?.score ?? 0) : null;
+  }
+
   /** What has to be beaten, or that it is. */
   private plain(): void {
     this.golden = 0;
-    const { best: { score } } = this.records;
+    const { today, records: { best: { score } } } = this;
     this.best.classList.toggle("gold", this.isBest);
-    this.best.textContent = this.isBest ? "new best" : score ? `best ${number(score)}` : "";
+    this.best.textContent = this.isBest ? "new best" : today ? `best today ${number(today)}` : score ? `best ${number(score)}` : "";
   }
 
   private reset(): void {
