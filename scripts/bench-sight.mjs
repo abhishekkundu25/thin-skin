@@ -24,6 +24,7 @@ const swap = (text, from, to) => {
 const MASK = "float gMask = 0.0;\n";
 const paint = {
   "lamp/jelly.frag.glsl": (text) => swap(swap(swap(MASK + text, /(Honey honey = meet\([^;]*;)/, "$1 gMask = honey.met ? 1.0 : 0.0;"), "outColor = developed(textureLod(uScene, vUv, 0.0).rgb);", "outColor = vec4(0.0, 0.0, 0.0, 1.0);"), "outColor = developed(light);", "outColor = vec4(vec3(gMask), 1.0);"),
+  "lamp/copy.frag.glsl": (text) => swap(text, "outColor = developed(textureLod(uScene, vUv, 0.0).rgb);", "outColor = vec4(0.0, 0.0, 0.0, 1.0);"),
   "lamp/develop.frag.glsl": (text) => swap(text, /outColor = vec4\(c [^;]*;/, "outColor = vec4(textureLod(uSource, vUv, 0.0).rgb, 1.0);"),
   "air/jelly.frag.glsl": (text) => swap(swap(swap(MASK + text, "if (core >= 0) pocket = meetCore(frontRest.xyz, endRest, hit.way);", "if (core >= 0) pocket = meetCore(frontRest.xyz, endRest, hit.way); gMask = pocket.met ? 1.0 : 0.0;"), "outColor = developed(textureLod(uScene, vUv, 0.0).rgb);", "outColor = vec4(0.0, 0.0, 0.0, 1.0);"), "outColor = developed(light);", "outColor = vec4(vec3(gMask), 1.0);"),
   "air/develop.frag.glsl": (text) => swap(text, /outColor = vec4\(c [^;]*;/, "outColor = vec4(textureLod(uSource, vUv, 0.0).rgb, 1.0);"),
