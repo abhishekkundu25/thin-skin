@@ -51,7 +51,7 @@ Somebody new (fewer than three runs) reads whole sentences. Later a word is enou
 
 | When | New | Later |
 |---|---|---|
-| Title | "Shave off jelly, spare the honey", and below the jelly "Swipe off a slice", with a mouse "Press and drag to cut off a slice" | "Best 1 200", "Thinnest 0.50 mm" if the loupe does not say it, and only the light that swipes |
+| Title | "Shave off jelly, spare the honey", and below the jelly "Swipe off a slice", with a mouse "Press and drag to cut off a slice" | "Best 1 200", "Thinnest 0.50 mm" if the loupe does not say it, but never beside the loupe on a phone, and only the light that swipes |
 | Title and next jelly, runs two to five | "Cut it, then comes the octopus", the wheel, the crown, the wedge | |
 | Title in the run of a day | as above | "The same jellies for everybody", "Best today 3 480" |
 | Chip in the corner | from the second run on: "Today's run", with a dot until it was played. In it "24 December ×" | the same |

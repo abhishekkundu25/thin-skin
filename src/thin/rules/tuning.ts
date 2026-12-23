@@ -24,7 +24,7 @@ export const TUNING = {
   /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is a gift: it hangs still, and its first cut counts double. */
   set: [1, 0.94, 1.25] as readonly number[],
   /**
-   * Peeled when so much of the honey is under a skin that is hardly there. About seven good cuts do it. Where lines are farther
+   * Peeled when so much of the honey is under a skin that is hardly there. About eight good cuts do it. Where lines are farther
    * out the same cuts bare less, so it is less by `wide` for each step of the grip. `evenly` makes a ring of it that grows by
    * about as much with each cut, though the late ones bare much more than the first.
    */

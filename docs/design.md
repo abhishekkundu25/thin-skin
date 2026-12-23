@@ -21,7 +21,7 @@ Fun is the only hook. No fake timers, no begging, no ads, no coins, no loot, no 
 - To stop anyone from living on careful scratches, a run gets harder by what one does, and most of all by cuts outside of the line.
 - A jelly that is thin all around is **peeled**: the greatest moment of the game, honey standing in the air in a skin of jelly. It keeps itself and pays half as much again. A ring around the button closes on the way there, so that one can go for it: keep now, or one more side?
 - Every third jelly is a gift. Each set of three brings something new: other shapes, a swing, faster turns, a tilt. One new thing at a time, and always fair.
-- A run is half a minute for a beginner and one or two for a good hand.
+- A run is about a minute, less for a beginner who dares much and up to two for a good hand.
 
 `docs/rules.md` has every number with its reason, and what players made of code make of it.
 
