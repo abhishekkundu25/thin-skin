@@ -11,8 +11,11 @@ export interface Spot {
   readonly x: number;
   readonly y: number;
 }
-/** Millimetres that a player reads in a metre of the bench. A jelly of size 1 is about 2 wide, so 60 mm. */
-export const MM = 30;
+/**
+ * Millimetres that a player reads in a metre of the bench. A jelly of size 1 is about 2 wide, so 20 mm, and one that hangs
+ * there about 50. So a tenth of a millimetre is half a pixel on a phone and nearly one on a computer, which a hand can feel.
+ */
+export const MM = 10;
 
 /** A jelly that the rules want on the bench. */
 export interface Order {
@@ -99,10 +102,16 @@ export type GameEvent =
   | { readonly kind: "gone"; readonly time: number; readonly id: JellyId }
   /** From the rules. */
   | { readonly kind: "run"; readonly phase: "ready" | "start" | "over"; readonly score: number; readonly best: number; readonly kept: number }
-  /** A new jelly has a goal: once its thinnest skin is no more than `need`, it can be kept. */
+  /**
+   * A new jelly has a goal, a line around the honey that one sees: a cut that leaves no more than `need` counts, and after
+   * one of those the jelly can be kept.
+   */
   | { readonly kind: "goal"; readonly id: JellyId; readonly number: number; readonly need: number }
-  /** The pot of this jelly after a cut. `times` multiplies the next one, and `can` says whether it can be kept now. */
-  | { readonly kind: "pot"; readonly pot: number; readonly gain: number; readonly times: number; readonly can: boolean; readonly skin: number; readonly at: Spot; readonly word: string | null }
+  /**
+   * The pot of this jelly after a cut. `times` multiplies the next one, and `can` says whether it can be kept now. Every cut
+   * brings the line of the goal nearer to the honey: `need` is where it is from now on. A cut outside of it has no gain.
+   */
+  | { readonly kind: "pot"; readonly pot: number; readonly gain: number; readonly times: number; readonly can: boolean; readonly skin: number; readonly at: Spot; readonly word: string | null; readonly need?: number }
   | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot }
   /** `pot` is what was lost, `deep` by how much, in millimetres. */
   | { readonly kind: "lost"; readonly pot: number; readonly deep: number; readonly score: number; readonly at: Spot }
