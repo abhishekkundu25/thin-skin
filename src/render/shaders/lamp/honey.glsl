@@ -65,12 +65,27 @@ struct Honey {
   float enter; // along the line of sight, in the world
   float leave;
   float beside; // how far the line of sight goes past the honey, below 0 through it
+  vec3 near; // the place at rest where it is nearest to the honey, or deepest in it
 };
+
+// The faces that cuts have left on one jelly at rest: it lies where dot(xyz, p) < w.
+uniform vec4 uFaces[FACES];
+uniform int uFaceCount;
+uniform int uFaceCore;
+
+// How much jelly there is between the honey and the nearest cut, in millimetres, where a line of sight comes nearest to the
+// honey. Seen from the side a cut shows no face, only this gap.
+float gapAt(int core, Honey honey) {
+  if (core != uFaceCore) return THICK;
+  float out3 = NOWHERE;
+  for (int i = 0; i < uFaceCount; i++) out3 = min(out3, uFaces[i].w - dot(uFaces[i].xyz, honey.near));
+  return max(out3, 0.0) * MILLIMETRES(core) + max(honey.beside, 0.0) * MM;
+}
 
 // `a` and `b` are the ends of the line at rest, `len` its length in the world. A line that only just touches must be told from
 // one that only just does not, since that is the outline by which the hand aims.
 Honey meet(vec3 a, vec3 b, float len) {
-  Honey honey = Honey(false, len, len, NOWHERE);
+  Honey honey = Honey(false, len, len, NOWHERE, a);
   float reach = length(b - a);
   if (reach < 1e-3) return honey;
   vec3 dir = (b - a) / reach, off = a - blobBall.xyz;
@@ -78,28 +93,48 @@ Honey meet(vec3 a, vec3 b, float len) {
   float wide = blobBall.w + 0.25, along = dot(off, dir), inside = along * along - dot(off, off) + wide * wide, world = len / reach;
   if (inside <= 0.0) return honey;
   float t = max(-along - sqrt(inside), 0.0), end = min(sqrt(inside) - along, reach), before = NOWHERE, last = t;
+  // The last three points, by which it is known where between them the line comes nearest.
+  vec3 at3 = vec3(t), d3 = vec3(NOWHERE);
   bool isLast = false;
   for (int i = 0; i < MARCH; i++) {
     float d = coreAt(a + dir * t);
     if (isLast) {
-      // In the middle of its way, where it is deepest.
       honey.beside = d * world;
+      honey.near = a + dir * t;
       break;
     }
     bool isIn = honey.met;
     if (isIn ? d > -0.001 : d < 0.001) {
       // Between this point and the one before.
-      float at = before == NOWHERE ? t : mix(last, t, clamp(before / (before - d + (isIn ? -1e-5 : 1e-5)), 0.0, 1.0));
-      if (!isIn) {
+      float at = before == NOWHERE ? t : mix(last, t, clamp(before / (before - d), 0.0, 1.0));
+      if (isIn) honey.leave = at;
+      else {
         honey.met = true;
         honey.enter = at;
         end = reach;
-      } else honey.leave = at;
+      }
       isLast = isIn;
-    } else if (!isIn) honey.beside = min(honey.beside, d * world);
+    }
     before = d;
     last = t;
+    at3 = vec3(at3.yz, t);
+    d3 = vec3(d3.yz, d);
+    bool turns = !honey.met && d3.x < NOWHERE && d3.y <= d3.x && d3.y <= d3.z && d3.y * world < honey.beside;
+    if (turns || (!honey.met && d * world < honey.beside)) {
+      honey.beside = min(d, d3.y) * world;
+      honey.near = a + dir * (turns ? at3.y : t);
+    }
+    if (turns) {
+      // The lowest point of a curve through all three.
+      float u = at3.x - at3.y, v = at3.z - at3.y, p = (d3.x - d3.y) / u, q = (d3.z - d3.y) / v, bend = (q - p) / (v - u);
+      if (bend > 0.0) {
+        float off3 = clamp(-0.5 * (p - bend * u) / bend, u, v);
+        honey.near = a + dir * (at3.y + off3);
+        honey.beside = max(d3.y + off3 * (p - bend * u + bend * off3), 0.0) * world;
+      }
+    }
     if (isLast || (t >= end && honey.met)) {
+      // Once more in the middle of its way through, where it is deepest.
       if (!isLast) honey.leave = end;
       isLast = true;
       t = 0.5 * (honey.enter + honey.leave);

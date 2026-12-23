@@ -22,8 +22,8 @@ void main() {
   // The bench.
   color += vec3(0.085, 0.040, 0.016) * glow(d, vec3(0.0, -1.0, -0.55), 5.0);
   // A cool edge from the side, so that jelly stands off the dark.
-  color += vec3(0.05, 0.13, 0.17) * glow(d, vec3(1.0, 0.10, -0.35), 7.0);
-  color += vec3(0.12, 0.060, 0.030) * glow(d, vec3(-1.0, -0.05, -0.30), 8.0);
+  color += vec3(0.13, 0.27, 0.36) * glow(d, vec3(1.0, 0.10, -0.45), 9.0);
+  color += vec3(0.09, 0.16, 0.22) * glow(d, vec3(-1.0, 0.05, -0.50), 9.0);
   // The window makes the wet highlight.
   if (d.y > 0.05) {
     vec2 p = d.xz / d.y;

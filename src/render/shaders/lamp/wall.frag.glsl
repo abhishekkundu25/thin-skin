@@ -1,45 +1,32 @@
-// The room behind the jelly, far out of focus: a lamp, small lights with depth, and the bench below.
+// The room behind the jelly at night, far out of focus: the glow of the lamp on a wall, and the polished bench below.
 in vec2 vUv;
 out vec4 outColor;
 uniform vec2 uHalf;
 uniform vec2 uDrift;
-uniform float uClock;
 uniform float uLamp;
 uniform vec3 uSpill; // light that the honey throws on the bench
 uniform sampler2D uAura; // the last picture, far out of focus
 
-float hash(float n) { return fract(sin(n * 91.345 + 3.7) * 47453.5453); }
-
 void main() {
   // In halves of the height of the picture.
-  vec2 p = (vUv * 2.0 - 1.0) * vec2(uHalf.x / uHalf.y, 1.0);
-  float wide = min(uHalf.x / uHalf.y, 1.7);
-  vec2 lampAt = vec2(-0.10, 0.20) - 0.02 * uDrift, q = p - lampAt;
-  vec3 color = mix(vec3(0.0085, 0.0052, 0.0040), vec3(0.0042, 0.0042, 0.0052), smoothstep(-0.6, 0.9, p.y));
-  float r2 = dot(q, q);
-  color += uLamp * (vec3(0.105, 0.046, 0.015) * exp(-1.7 * r2) + vec3(0.18, 0.098, 0.040) * exp(-5.5 * r2));
+  vec2 p = (vUv * 2.0 - 1.0) * vec2(uHalf.x / uHalf.y, 1.0), lamp = p - LAMP_AT + 0.012 * uDrift;
+  float r2 = dot(lamp * vec2(0.92, 1.0), lamp * vec2(0.92, 1.0));
+  vec3 color = mix(vec3(0.0042, 0.0030, 0.0030), vec3(0.0020, 0.0026, 0.0034), smoothstep(-0.6, 0.9, p.y));
+  color += uLamp * (vec3(0.034, 0.0130, 0.0046) * exp(-1.35 * r2) + vec3(0.098, 0.044, 0.0150) * exp(-4.2 * r2) + vec3(0.110, 0.066, 0.030) * exp(-13.0 * r2));
 
-  // Small lights, each a soft disc with a slightly brighter rim. None in the middle, where the jelly is.
-  for (int i = 0; i < 16; i++) {
-    float n = float(i), deep = hash(n + 0.31), size = mix(0.035, 0.15, deep * deep);
-    vec2 at = vec2((hash(n + 0.11) * 2.0 - 1.0) * 1.15 * wide, mix(-0.62, 0.86, hash(n + 0.71))) - uDrift * mix(0.02, 0.10, deep);
-    float d = length(p - at) / size, disc = 1.0 - smoothstep(0.86, 1.04, d);
-    vec3 tint = hash(n + 0.9) < 0.68 ? mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.66, 0.30), hash(n + 0.5)) : vec3(0.12, 0.55, 0.42);
-    float clearOf = smoothstep(0.42, 0.95, length(at * vec2(1.0, 0.9))), twinkle = 0.8 + 0.2 * sin(uClock * mix(0.3, 0.9, hash(n + 0.2)) + 6.3 * deep);
-    color += tint * disc * (0.6 + 0.4 * smoothstep(0.55, 0.95, d)) * clearOf * twinkle * mix(0.075, 0.018, deep) * uLamp;
-  }
-
-  // The bench: dark wood, its far edge soft, with the light of the lamp and of the honey on it.
-  float edge = -0.70 + 0.015 * uDrift.y, below = smoothstep(0.035, -0.035, p.y - edge), depth = max(edge - p.y, 0.0);
-  float grain2 = 0.85 + 0.15 * sin(p.x * 9.0 / (0.35 + depth) + 3.0 * sin(p.x * 2.0));
-  vec3 wood = vec3(0.016, 0.0085, 0.0050) * grain2;
-  vec3 seen = textureLod(uAura, vec2(vUv.x, clamp(0.5 * (2.0 * edge - p.y) + 0.5, 0.0, 1.0)), 0.0).rgb;
-  float pool = exp(-1.6 * (p.x - lampAt.x) * (p.x - lampAt.x)) * exp(-3.0 * depth);
-  wood += uLamp * vec3(0.16, 0.078, 0.028) * pool * grain2 + 0.35 * seen * exp(-2.0 * depth);
-  wood += uSpill * exp(-3.4 * p.x * p.x) * exp(-pow((depth - 0.12) * 7.0, 2.0)) * grain2;
+  // The bench lies in the dark but for what the lamp and the honey throw on it, and mirrors what hangs over it.
+  float edge = BENCH + 0.012 * uDrift.y, depth = max(edge - p.y, 0.0), below = smoothstep(0.030, -0.030, p.y - edge);
+  float across = p.x - LAMP_AT.x, streaks = 0.90 + 0.10 * sin(38.0 * p.x / (0.5 + 2.0 * depth) + 2.0 * sin(5.0 * p.x));
+  vec3 mirrored = textureLod(uAura, vec2(vUv.x, clamp(0.5 + 0.5 * (2.0 * edge - p.y), 0.0, 1.0)), 0.0).rgb;
+  vec3 wood = vec3(0.0042, 0.0024, 0.0016);
+  wood += uLamp * vec3(0.086, 0.040, 0.0135) * exp(-3.0 * across * across) * exp(-7.0 * depth) * streaks;
+  wood += uLamp * vec3(0.014, 0.0064, 0.0024) * exp(-0.9 * across * across) * exp(-2.0 * depth) * streaks;
+  wood += 0.30 * mirrored * exp(-3.2 * depth);
+  float pool = length(vec2(p.x * 1.15, (depth - 0.15) * 3.6));
+  wood += uSpill * (exp(-7.0 * pool * pool) + 0.55 * exp(-pow((pool - 0.34) * 9.0, 2.0)) * exp(-3.0 * p.x * p.x)) * streaks;
   color = mix(color, wood, below);
-  color += uLamp * vec3(0.10, 0.048, 0.016) * exp(-abs(p.y - edge) * 26.0) * exp(-1.2 * (p.x - lampAt.x) * (p.x - lampAt.x));
+  color += uLamp * vec3(0.060, 0.029, 0.0100) * exp(-abs(p.y - edge) * 34.0) * exp(-2.2 * across * across);
 
   vec2 v = vUv - 0.5;
-  outColor = vec4(color * (1.0 - 0.72 * smoothstep(0.10, 0.60, dot(v, v))), 0.0);
+  outColor = vec4(color * (1.0 - 0.70 * smoothstep(0.12, 0.62, dot(v, v))), 0.0);
 }

@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import type { Liquids } from "../liquid";
-import type { BodyShape, DeformedSurface } from "../core/types";
+import type { BodyShape, DeformedSurface, MouldId } from "../core/types";
 import { Governor } from "../app/governor";
 import { BakedCube } from "./cube";
 import { Cores } from "./cores";
+import { CORES, coreField } from "../geometry/core";
+import { MM } from "../thin/contract";
+import { facesOf } from "./faces";
 import { lookThrough } from "./eye";
 import { LIQUIDS, MEDIA, mediumIndex } from "./flavours";
 import { Herd } from "./herd";
@@ -106,7 +109,13 @@ const NO_GPU = /SwiftShader|llvmpipe|softpipe|Basic Render/i;
 const PATIENCE = 0.6;
 /** More pixels than this for each one of the page cannot be seen. */
 const MOST_RATIO = 2, MOST_PIXELS = 4.2e6;
-const LAMPS = 3, DUST = 90;
+const LAMPS = 3;
+/** What is small and out of focus: jewels on the bench, lights far away and dust. */
+const JEWELS = 34, LIGHTS = 9, DUST = 80;
+/** Where the lamp and the far edge of the bench are in the picture, in halves of its height. */
+const PLACES = { LAMP_AT: "vec2(-0.06, 0.12)", BENCH: "-0.70" };
+/** So many faces of cuts at most show how thin the skin is behind them when one sees them from the side: those with the least. */
+const FACES = 12;
 /** Steps along a line of sight through the honey. */
 const MARCH = 40;
 /** For all jelly at once, so that no buffer has to grow while somebody plays. */
@@ -159,18 +168,19 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     uClock: { value: 0 }, uDust: { value: 0 }, uLamp: { value: 1 },
     uRoom: { value: room.target.texture }, uToLamp: { value: TO_LAMP },
     uGlowAt: { value: mood.glows.map(({ at }) => at) }, uGlow: { value: mood.glows.map(({ color }) => color) },
-    uAura: { value: bloom[3]!.texture }, uFine: { value: true },
+    uAura: { value: bloom[3]!.texture }, uFine: { value: true }, uAlone: { value: false }, uHair: { value: 1 },
+    uFaces: { value: Array.from({ length: FACES }, () => new THREE.Vector4()) }, uFaceCount: { value: 0 }, uFaceCore: { value: -1 },
     uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
     uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uFocusZ: { value: eye },
   } satisfies Uniforms;
 
   const add = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false } as const;
-  const backdrop = new THREE.Scene(), wall = screenMesh(screenShader(wallFragment, shared));
+  const backdrop = new THREE.Scene(), wall = screenMesh(screenShader(wallFragment, shared, PLACES));
   const squares = new THREE.InstancedBufferGeometry();
   squares.setDrawRange(0, 6);
   squares.setIndex([0, 1, 2, 2, 1, 3]);
-  squares.instanceCount = DUST;
-  const dust = new THREE.Mesh(squares, shader({ vertex: dustVertex, fragment: dustFragment, uniforms: shared, ...add }));
+  squares.instanceCount = JEWELS + LIGHTS + DUST;
+  const dust = new THREE.Mesh(squares, shader({ vertex: dustVertex, fragment: dustFragment, uniforms: shared, defines: { JEWELS, LIGHTS, ...PLACES }, ...add }));
   dust.frustumCulled = false;
   wall.renderOrder = -1;
   backdrop.add(wall, dust);
@@ -185,7 +195,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     ...shared, uFront: { value: front.textures[0] }, uFrontRest: { value: front.textures[1] }, uBack: { value: back.textures[0] }, uBackRest: { value: back.textures[1] },
     // Behind the second layer is only the room, which cannot be read while it is drawn on. The lights around are enough.
     uScene: { value: i === 0 ? behind.texture : nothing },
-  }, { LAMPS, MARCH, ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
+  }, { LAMPS, MARCH, FACES, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
   const bloomDown = new ScreenPass(bloomFragment, { uSource: { value: null }, uFirst: { value: false } });
   const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
   Object.assign(bloomUp.material, add);
@@ -202,6 +212,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tangent));
     half.set(eye * tangent * camera.aspect, eye * tangent);
     lookThrough(half, camera, 0, 0, eye);
+    shared.uHair.value = Math.max(0.8, 0.6 * ratio * detail.scale);
     shared.uRayX.value.set(half.x / eye, 0, 0);
     shared.uRayY.value.set(0, half.y / eye, 0);
     shared.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -236,6 +247,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   function apply(step: Detail): void {
     detail = step;
     shared.uFine.value = step.fine;
+    shared.uAlone.value = !step.deep;
     if (liquids) liquids.coarse = step.coarse;
     shownLiquid = -1;
     resize(...screen);
@@ -377,6 +389,14 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     liquids = given;
   }
 
+  /** Of the jelly that has come last, or was cut last. */
+  function showFaces(core: number, mould: MouldId, { surface }: BodyShape): void {
+    const faces = facesOf(surface, coreField(CORES[mould])).slice(0, FACES);
+    shared.uFaceCore.value = core;
+    shared.uFaceCount.value = faces.length;
+    faces.forEach(({ normal, reach }, i) => shared.uFaces.value[i]!.set(...normal, reach));
+  }
+
   function removeBody(id: number): void {
     if (!bodies.delete(id)) return;
     herd.remove(id);
@@ -405,6 +425,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       herd.add(id, { position, normal, rest, code: Float32Array.from(kind, (k) => base + k), gap: new Float32Array(kind.length), indices });
       bodies.set(id, deformed);
       moved = true;
+      if (core > 0) showFaces(core - 1, mould!, shape);
     },
     updateBody(id) {
       if (!bodies.has(id)) return;

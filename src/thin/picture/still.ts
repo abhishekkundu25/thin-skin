@@ -104,6 +104,12 @@ export class Still {
     this.turn(0);
   }
 
+  /** The same jelly with another liquid, or none. */
+  fill(liquid: string | null): void {
+    this.look.filling = LIQUIDS.find(({ id }) => id === liquid) ?? null;
+    this.refresh();
+  }
+
   private put(shape: BodyShape, position = new Float32Array(shape.lattice.nodeRest.length)): void {
     const { rest } = shape.surface;
     this.part = { state: { id: ++this.id, shape, size: this.size, position, velocity: new Float32Array(position.length) }, surface: { position: new Float32Array(rest.length), normal: new Float32Array(rest.length) } };

@@ -11,7 +11,7 @@ export interface Seen {
 /** A metre of jelly takes no more than this from any colour, so that one sees the honey through any flavour. */
 const PALEST = 0.34, MILKIEST = 0.06;
 /** Honey in a jelly of the usual size is about two metres thick, and still has to let light through. */
-const HONEY = { absorb: 0.42, scatter: 0.55 } as const;
+const HONEY = { absorb: 0.50, scatter: 0.40 } as const;
 
 const scaled = (dye: Rgb, much: number): Rgb => [dye[0] * much, dye[1] * much, dye[2] * much];
 
