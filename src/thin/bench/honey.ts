@@ -3,13 +3,14 @@ import { CORES, coreField } from "../../geometry/core.ts";
 import { MOULD_FIELDS } from "../../geometry/fields.ts";
 import { polygonise, type Field } from "../../geometry/polygonise.ts";
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 
 /** The surface of the honey in a mould at rest, as points spread evenly over it. */
 export interface Honey {
   readonly mould: MouldId;
-  /** Packed xyz. */
+  /** Packed xyz, and the way out of the honey there. */
   readonly points: Float32Array;
+  readonly normals: Float32Array;
   /** The part of the whole surface that each stands for. Together they are 1. */
   readonly shares: Float32Array;
   /** How thick the jelly over each is in a whole one: the way to the nearest place outside. */
@@ -33,7 +34,7 @@ export function rememberHoney(honey: Honey): void {
 }
 
 function findHoney(mould: MouldId): Honey {
-  const { field, low, high } = MOULD_FIELDS[mould], { points, indices } = polygonise(coreField(CORES[mould]), low, high, SPACING);
+  const { field, low, high } = MOULD_FIELDS[mould], { points, normals, indices } = polygonise(coreField(CORES[mould]), low, high, SPACING);
   const shares = new Float32Array(points.length / 3);
   let all = 0;
   for (let i = 0; i < indices.length; i += 3) {
@@ -44,7 +45,7 @@ function findHoney(mould: MouldId): Honey {
   }
   const outside = polygonise(field, low.map((a) => a - OUTSIDE), high.map((a) => a + OUTSIDE), OUTSIDE).points;
   const walls = Float32Array.from(shares, (_, v) => wallAt(field, outside, [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!]));
-  return { mould, points: Float32Array.from(points), shares: shares.map((area) => area / all), walls };
+  return { mould, points: Float32Array.from(points), normals: Float32Array.from(normals), shares: shares.map((area) => area / all), walls };
 }
 
 /** How far a place is from the surface of a field, of which some points are known. */
@@ -175,4 +176,27 @@ export function clearanceOf(honey: Honey, lodging: Lodging, { position }: Pick<B
   };
   const [low, lowAt] = end(first, 1), [high, highAt] = end(last, -1);
   return { low, lowAt, high, highAt, all };
+}
+
+/**
+ * How far some places of the jelly are from the honey at the least, where that is on the honey, and which of them it is. They
+ * are packed xyz, where they are now and where they are at rest.
+ */
+export function nearestOf({ points, normals, mould }: Honey, lodging: Lodging, { position }: Pick<BodyState, "position">, now: readonly number[], rest: readonly number[]): { readonly far: number; readonly at: Vec; readonly from: Vec } {
+  let from = 0, first = 0, least = Infinity;
+  for (let i = 0; i < rest.length; i += 3) {
+    const x = rest[i]!, y = rest[i + 1]!, z = rest[i + 2]!;
+    let near = 0, square = Infinity;
+    for (let v = 0; v < points.length; v += 3) {
+      const dx = points[v]! - x, dy = points[v + 1]! - y, dz = points[v + 2]! - z, far = dx * dx + dy * dy + dz * dz;
+      if (far < square) (square = far), (near = v);
+    }
+    // The honey is nearly flat from there to the next point.
+    const far = (x - points[near]!) * normals[near]! + (y - points[near + 1]!) * normals[near + 1]! + (z - points[near + 2]!) * normals[near + 2]!;
+    if (far < least) (least = far), (from = i), (first = near);
+  }
+  const here: Vec = [0, 0, 0], [x, y, z] = [now[from]!, now[from + 1]!, now[from + 2]!];
+  const away = (p: Vec): number => (lodging.place(position, ...p, here) ? Math.hypot(here[0] - x, here[1] - y, here[2] - z) : NaN);
+  const far = away(slide(coreField(CORES[mould]), [points[first]!, points[first + 1]!, points[first + 2]!], SPACING, 7, away));
+  return { far, at: here, from: [x, y, z] };
 }

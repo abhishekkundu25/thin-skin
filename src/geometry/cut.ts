@@ -5,6 +5,8 @@ import { fetch, openWorkshop, put } from "../wasm/workshop.ts";
 /** Bytes of `Input` and `Piece` in native/src/cut. */
 const INPUT_SIZE = 240;
 const PIECE_SIZE = 72;
+/** All that there are. */
+const TRIES = 5;
 
 /** The cosine and sine of 256 directions. */
 const DIRECTIONS = Float64Array.from({ length: 512 }, (_, i) => {
@@ -13,10 +15,11 @@ const DIRECTIONS = Float64Array.from({ length: 512 }, (_, i) => {
 });
 
 /**
- * Cuts the body along the plane, as it is deformed now. Returns null when there is nothing to cut off.
+ * Cuts the body along the plane, as it is deformed now. Returns null when there is nothing to cut off. Where no clean face
+ * can be made, it moves the plane a little, by up to 1.2 edges of a triangle, unless it has to be `exact`. Then it returns null.
  * The work is done in native/src/cut.
  */
-export function cutBody(state: BodyState, plane: CutPlane): CutResult | null {
+export function cutBody(state: BodyState, plane: CutPlane, exact = false): CutResult | null {
   if (!state.position.every(Number.isFinite)) return null;
   const kernel = openWorkshop();
   const { surface, lattice, embedding } = state.shape;
@@ -30,7 +33,7 @@ export function cutBody(state: BodyState, plane: CutPlane): CutResult | null {
   new Float64Array(kernel.memory.buffer, input, numbers.length).set(numbers);
   const words = [
     directions, plane.seed,
-    surface.kind.length, surface.indices.length / 3, lattice.nodeRest.length / 3, lattice.fill.length, ...lists,
+    surface.kind.length, surface.indices.length / 3, lattice.nodeRest.length / 3, lattice.fill.length, ...lists, exact ? 1 : TRIES,
   ];
   new Uint32Array(kernel.memory.buffer, input + 8 * numbers.length, words.length).set(words);
   const output = kernel.cut_body(input);

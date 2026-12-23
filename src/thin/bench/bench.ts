@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Flight, middleOf, type Flyer, type Launch } from "../../arena/flight";
-import type { BodyShape, CutPlane, DeformedSurface, MouldId, Vec3 } from "../../core/types";
+import { SurfaceKind, type BodyShape, type CutPlane, type CutResult, type DeformedSurface, type MouldId, type Vec3 } from "../../core/types";
 import { cutBody, deformSurface } from "../../geometry";
 import { GAP, HEAVY, type Level } from "../../liquid/loose";
 import { pointsIn, poseOf, sidesOf, SPECK, toWorld, type Pose, type Side } from "../../liquid/pocket";
@@ -11,7 +11,7 @@ import { FLAVOURS, LIQUIDS, type Flavour } from "../../render/flavours";
 import { MM, PEELED, type Bench, type Command, type GameEvent, type Order, type Spot } from "../contract";
 import { Blade, type Line, type Seen } from "./blade";
 import * as feel from "./feel";
-import { clearanceOf, honeyOf, Lodging, type Honey } from "./honey";
+import { clearanceOf, honeyOf, Lodging, nearestOf, type Honey, type Vec } from "./honey";
 import { shapeOf } from "./moulds";
 import { nearness, Outline } from "./outline";
 import { Thread } from "./thread";
@@ -31,6 +31,8 @@ const REHEARSED = 50, LONGEST_WAIT = 1500;
 const BLADE_BEAT = 0.05;
 /** Metres that a finger goes before a stroke that cuts nothing is told. Less is a tap. */
 const TAP = 0.5;
+/** Millimetres by which a plane may move for a clean face, in this order. Above 0 is away from the honey. */
+const NUDGES = [0, 0.02, -0.02, 0.05, 0.1, -0.05, 0.2] as const;
 /** So far beyond the side of the picture something is gone. */
 const BEYOND = 0.4;
 
@@ -394,25 +396,52 @@ export class JellyBench implements Bench {
     const plane: CutPlane = { origin: [a.x, a.y, 0], normal: normal.toArray() as unknown as Vec3, roughness: 0, seed: 1 };
     const { low, lowAt, high, highAt, all } = clearanceOf(jelly.honey, jelly.lodging, jelly.piece.state, { normal: plane.normal as [number, number, number], far: normal.dot(a) });
     if (low < 0 && high > 0) return this.burst(jelly, line, plane, high < -low ? { deep: high, at: highAt } : { deep: -low, at: lowAt });
-    const side = low >= 0 ? 1 : -1, skin = side > 0 ? low : -high, thin = side > 0 ? lowAt : highAt, { piece } = jelly;
-    // Straight out from where the honey is nearest to the cut.
-    const before = Math.max(skin, thickness(piece, thin, normal.clone().multiplyScalar(-side))), wobble = this.flight.wobbleOf(piece.state);
-    const made = this.part(jelly, line, plane, side);
+    const { piece } = jelly, side = low >= 0 ? 1 : -1, wobble = this.flight.wobbleOf(piece.state), made = this.part(jelly, line, plane, side, Math.min(Math.abs(low), Math.abs(high)));
     if (!made) return;
-    const { order: { id, liquid, flavour } } = piece;
-    for (let v = 0; v < all.length; v++) jelly.skins[v] = Math.min(jelly.skins[v]!, Math.abs(all[v]!));
+    const { skin, at, before } = this.skinUnder(jelly, piece, made.plane, side, { far: Math.min(Math.abs(low), Math.abs(high)) + made.moved, at: side > 0 ? lowAt : highAt });
+    for (let v = 0; v < all.length; v++) jelly.skins[v] = Math.min(jelly.skins[v]!, Math.abs(all[v]!) + made.moved);
     jelly.thinnest = Math.min(jelly.thinnest, skin);
-    const bare = jelly.honey.shares.reduce((sum, share, v) => sum + (jelly.skins[v]! * MM < PEELED ? share : 0), 0);
+    const bare = jelly.honey.shares.reduce((sum, share, v) => sum + (jelly.skins[v]! * MM < PEELED ? share : 0), 0), { order: { id, liquid, flavour }, share } = jelly.piece;
     this.hasCut = true;
     this.events.push({
-      kind: "shave", time: this.time, id, stroke: line.stroke, at: seen(...thin), from, to, speed: line.speed, slice: piece.share - made.share, left: made.share,
+      kind: "shave", time: this.time, id, stroke: line.stroke, at: seen(...at), from, to, speed: line.speed, slice: piece.share - share, left: share,
       skin: skin * MM, before: before * MM, thinnest: jelly.thinnest * MM, bare, liquid, flavour, wobble: clamp(wobble / feel.WILD, 0, 1),
     });
   }
 
-  /** Cuts a slice off. What holds the honey is on this side of the plane and goes on hanging. Returns it, or null when there was nothing to cut off. */
-  private part(jelly: Jelly, line: Line, plane: CutPlane, side: 1 | -1): Piece | null {
-    const { piece, honey } = jelly, { state } = piece, result = cutBody(state, plane);
+  /**
+   * How much jelly is left between the face of a new cut and the honey, where that is least, and how much there was. `nearest`
+   * is where the honey comes nearest to the plane. Mostly the face is there. But an earlier cut can have taken the jelly away
+   * at that place, and then the new face is somewhere else, and so is its skin. `old` is the jelly before the cut.
+   */
+  private skinUnder({ honey, lodging, piece }: Jelly, old: Piece, { origin, normal }: CutPlane, side: 1 | -1, nearest: { readonly far: number; readonly at: Vec }): { skin: number; at: Vec; before: number } {
+    const out = normal.map((n) => -side * n) as Vec, straight = thickness(old, nearest.at, out);
+    if (straight > nearest.far - 1e-4) return { skin: nearest.far, at: nearest.at, before: Math.max(straight, nearest.far) };
+    const { state, surface: { position: p } } = piece, { rest, kind } = state.shape.surface, now: number[] = [], then: number[] = [];
+    for (let i = 0; i < p.length; i += 3) {
+      if (kind[i / 3] !== SurfaceKind.Cut || Math.abs((p[i]! - origin[0]) * normal[0] + (p[i + 1]! - origin[1]) * normal[1] + (p[i + 2]! - origin[2]) * normal[2]) > 1e-3) continue;
+      now.push(p[i]!, p[i + 1]!, p[i + 2]!);
+      then.push(rest[i]!, rest[i + 1]!, rest[i + 2]!);
+    }
+    if (now.length === 0) return { skin: nearest.far, at: nearest.at, before: nearest.far };
+    const { far, at, from } = nearestOf(honey, lodging, state, now, then);
+    return { skin: far, at, before: Math.max(far, thickness(old, at, from.map((q, k) => (q - at[k]!) / far) as Vec)) };
+  }
+
+  /**
+   * Cuts a slice off. What holds the honey is on this side of the plane and goes on hanging. Where the cutter cannot close the
+   * face, the plane moves by hundredths of a millimetre, but never into the honey, which is so far away. Returns how far it
+   * was `moved` away from it and where it is then, or null when there was nothing to cut off.
+   */
+  private part(jelly: Jelly, line: Line, asked: CutPlane, side: 1 | -1, skin: number): { readonly plane: CutPlane; readonly moved: number } | null {
+    const { piece, honey } = jelly, { state } = piece;
+    let result: CutResult | null = null, plane = asked, moved = 0;
+    for (const try_ of NUDGES) {
+      if (try_ <= -skin * MM) continue;
+      moved = try_ / MM;
+      plane = { ...asked, origin: asked.origin.map((o, k) => o - side * moved * asked.normal[k]!) as unknown as Vec3 };
+      if ((result = cutBody(state, plane, true))) break;
+    }
     if (!result || result.pieces.length < 2) return null;
     const whole = poseOf(state), states = this.flight.split(state.id, result);
     if (!states) return null;
@@ -439,7 +468,7 @@ export class JellyBench implements Bench {
     made.forEach((one, i) => i !== own && this.fling(one, line, plane, result.pieces[i]!.side));
     this.shove(kept.state, plane, side);
     this.thin();
-    return kept;
+    return { plane, moved };
   }
 
   /** A slice flies off, along with the blade and into the dark. */
@@ -467,7 +496,7 @@ export class JellyBench implements Bench {
   }
 
   /** The honey was hit, and comes out of both sides. */
-  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, at }: { readonly deep: number; readonly at: readonly [number, number, number] }): void {
+  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, at }: { readonly deep: number; readonly at: Vec }): void {
     const { piece, thread, order: { id, liquid, flavour }, thinnest } = jelly, { state } = piece, { from, to, speed } = line;
     this.hasCut = true;
     this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, thinnest: thinnest * MM, liquid, flavour });
@@ -512,13 +541,12 @@ export class JellyBench implements Bench {
 }
 
 /** How far it is from a place in a jelly to its outside in a direction. */
-function thickness({ surface: { position: p }, state: { shape: { surface: { indices } } } }: Piece, [ox, oy, oz]: readonly [number, number, number], { x: dx, y: dy, z: dz }: THREE.Vector3): number {
+function thickness({ surface: { position: p }, state: { shape: { surface: { indices } } } }: Piece, [ox, oy, oz]: Vec, [dx, dy, dz]: Vec): number {
   let most = 0;
   for (let i = 0; i < indices.length; i += 3) {
     const a = 3 * indices[i]!, b = 3 * indices[i + 1]!, c = 3 * indices[i + 2]!;
     const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!, vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
     const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx, det = ux * px + uy * py + uz * pz;
-    // Only what is seen from inside.
     if (Math.abs(det) < 1e-12) continue;
     const tx = ox - p[a]!, ty = oy - p[a + 1]!, tz = oz - p[a + 2]!, s = (tx * px + ty * py + tz * pz) / det;
     if (s < 0 || s > 1) continue;

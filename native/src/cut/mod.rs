@@ -58,6 +58,8 @@ pub struct Input {
     node_rest: *const [f32; 3],
     cells: *const [u32; 8],
     position: *const [f32; 3],
+    /// How many of the `RETRY_SHIFTS` may be tried. With 1 the cut is just where it was asked for, or there is none.
+    tries: u32,
 }
 
 #[repr(C)]
@@ -99,7 +101,7 @@ pub unsafe extern "C" fn cut_body(input: &Input) -> *const Output {
     };
     let welded = Welded::of(&mesh);
     let mut points = embed_points(&mesh, &welded);
-    for shift in RETRY_SHIFTS {
+    for shift in RETRY_SHIFTS.into_iter().take(input.tries as usize) {
         match cut_once(&source, &mesh, &welded, &mut points, &input.fracture.shifted(shift * spacing()), input.cube) {
             Outcome::Tangled => continue,
             Outcome::Nothing => break,

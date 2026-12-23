@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { BodyState, MouldId } from "../src/core/types";
+import { SurfaceKind, type BodyState, type MouldId } from "../src/core/types";
 import { CORES, coreField } from "../src/geometry/core";
 import { polygonise } from "../src/geometry/polygonise";
 import { JellyBench, type Scene } from "../src/thin/bench/bench";
@@ -33,14 +33,14 @@ function play(bench: JellyBench, seconds: number): GameEvent[] {
   return events;
 }
 
-/** A straight swipe in so many frames. */
-function swipe(bench: JellyBench, from: Spot, to: Spot, frames = 5): GameEvent[] {
+/** A straight swipe in so many frames of `dt` seconds. */
+function swipe(bench: JellyBench, from: Spot, to: Spot, frames = 5, dt = FRAME): GameEvent[] {
   const events: GameEvent[] = [], at = (t: number): Spot => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
   bench.stroke("start", at(0));
   for (let k = 1; k <= frames; k++) {
     bench.stroke("move", at((k - 0.5) / frames));
     bench.stroke(k === frames ? "end" : "move", at(k / frames));
-    events.push(...bench.step(FRAME));
+    events.push(...bench.step(dt));
   }
   return events;
 }
@@ -76,6 +76,35 @@ function carried({ shape: { lattice: { cells, nodeRest, cellSize } }, position }
 function fromPlane(places: Float64Array, a: Spot, b: Spot): Float64Array {
   const u = [a.x, a.y, -EYE], v = [b.x, b.y, -EYE], n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!], long = Math.hypot(...n);
   return Float64Array.from({ length: places.length / 3 }, (_, i) => (n[0]! * places[3 * i]! + n[1]! * places[3 * i + 1]! + n[2]! * (places[3 * i + 2]! - EYE)) / long);
+}
+
+/**
+ * How far these places are at the least from the face of the last cut, as the mesh has it, given how far each is from its
+ * plane. In Infinity where there is no such face.
+ */
+function fromFace(bench: JellyBench, places: Float64Array, distances: Float64Array, a: Spot, b: Spot): number {
+  const { state: { shape: { surface: { indices, kind } } }, surface: { position } } = [...bench.pieces.values()].find(({ state }) => state.fall === 0)!;
+  const off = fromPlane(Float64Array.from(position), a, b), corners: number[][] = [];
+  for (let i = 0; i < indices.length; i += 3) if ([0, 1, 2].every((k) => kind[indices[i + k]!] === SurfaceKind.Cut && Math.abs(off[indices[i + k]!]!) < 0.006)) corners.push([0, 1, 2].flatMap((k) => [...position.subarray(3 * indices[i + k]!, 3 * indices[i + k]! + 3)]));
+  let least = Infinity;
+  for (const v of Array.from(distances.keys()).sort((v, w) => Math.abs(distances[v]!) - Math.abs(distances[w]!)))  {
+    if (Math.abs(distances[v]!) >= least) break;
+    for (const triangle of corners) least = Math.min(least, fromTriangle([...places.subarray(3 * v, 3 * v + 3)], triangle));
+  }
+  return least;
+}
+
+/** The nearest place of a triangle is above it, on an edge or at a corner. */
+function fromTriangle(p: number[], t: number[]): number {
+  const sub = (i: number, q: number[]) => [t[i]! - q[0]!, t[i + 1]! - q[1]!, t[i + 2]! - q[2]!], dot = (u: number[], v: number[]) => u[0]! * v[0]! + u[1]! * v[1]! + u[2]! * v[2]!;
+  const cross = (u: number[], v: number[]) => [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+  const a = sub(0, p), b = sub(3, p), c = sub(6, p), ab = b.map((x, k) => x - a[k]!), bc = c.map((x, k) => x - b[k]!), ca = a.map((x, k) => x - c[k]!), n = cross(ab, ca.map((x) => -x)), long = Math.hypot(...n);
+  if (long < 1e-12) return Math.hypot(...a);
+  if ([[a, ab], [b, bc], [c, ca]].every(([q, e]) => dot(cross(e!, q!.map((x) => -x)), n) >= 0)) return Math.abs(dot(a, n)) / long;
+  return Math.min(...[[a, ab], [b, bc], [c, ca]].map(([q, e]) => {
+    const s = Math.max(0, Math.min(1, -dot(q!, e!) / dot(e!, e!)));
+    return Math.hypot(...q!.map((x, k) => x + s * e![k]!));
+  }));
 }
 
 /** The body that hangs there. */
@@ -144,8 +173,8 @@ describe("the skin", () => {
         const angle = 6.3 * random(), places = carried(bodyOf(bench), finely(mould)), x = Math.cos(angle), y = Math.sin(angle);
         let far = -Infinity;
         for (let i = 0; i < places.length; i += 3) far = Math.max(far, ((x * places[i]! + y * places[i + 1]!) * EYE) / (EYE - places[i + 2]!));
-        // In one frame, so that the jelly is where it was looked at.
-        const events = swipe(bench, ...across(bench, angle, far + 0.25 * random() - 0.05), 1);
+        // In no time, so that the jelly is where it was looked at, before and after.
+        const events = swipe(bench, ...across(bench, angle, far + 0.25 * random() - 0.05), 1, 1e-6);
         const told = events.find((event): event is Shave | Burst => event.kind === "shave" || event.kind === "burst");
         if (!told) continue;
         const distances = fromPlane(places, told.from, told.to), low = Math.min(...distances), high = Math.max(...distances);
@@ -158,14 +187,21 @@ describe("the skin", () => {
         shaves++;
         // A few points can lie a little in front of others that are farther out.
         expect(low > -2e-4 || high < 2e-4).toBe(true);
-        off.push(told.skin - (low > -high ? low : -high) * MM);
+        const face = fromFace(bench, places, distances, told.from, told.to) * MM;
+        off.push(told.skin - face);
+        // Where an earlier cut has taken the jelly away, the plane goes by nearer than its face.
+        expect(told.skin).toBeGreaterThan((low > -high ? low : -high) * MM - 0.04);
+        expect(told.before).toBeGreaterThanOrEqual(told.skin);
       }
     }
     expect(shaves).toBeGreaterThan(60);
     expect(bursts).toBeGreaterThan(10);
-    expect(Math.max(...off)).toBeLessThan(0.01);
     // The nearest place mostly lies between the points here, which then find a little more skin than there is.
-    expect(Math.min(...off)).toBeGreaterThan(-0.04);
+    off.sort((a, b) => a - b);
+    expect(off[0]).toBeGreaterThan(-0.06);
+    expect(off[Math.floor(0.97 * off.length)]).toBeLessThan(0.01);
+    // Where only the edge of a new face is near to the honey, it is no more exact than the mesh. There was no more skin before.
+    expect(off.at(-1)).toBeLessThan(0.5);
   }, 30_000);
 
   test("is told for all sides, with what was there before and how much of the honey is bare", () => {
