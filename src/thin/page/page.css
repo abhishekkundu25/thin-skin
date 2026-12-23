@@ -160,14 +160,21 @@ body {
   background: linear-gradient(90deg, #ffb9a4, rgb(255 90 60 / 0.35));
 }
 .hud .word {
+  --s: min(0.088vw, 0.62px * var(--k));
   left: 0;
   right: 0;
-  top: 20%;
-  text-align: center;
-  font-size: calc(34px * var(--k));
-  font-weight: 600;
-  color: var(--gold);
+  top: 19%;
+  display: grid;
+  justify-items: center;
   opacity: 0;
+}
+[data-shape="wide"] .hud .word {
+  --s: calc(0.6px * var(--k));
+  top: 15%;
+}
+[data-shape="low"] .hud .word {
+  --s: min(0.06vw, 0.45px);
+  top: 18%;
 }
 
 /* The pot: dark glass, and honey when there is something to keep. */
@@ -236,6 +243,10 @@ body {
 }
 .pot .inside .row {
   width: calc(84 * var(--places) * var(--s));
+}
+.pot.calls .gold,
+.pot.calls .inside {
+  animation: call 1.5s ease-in-out 1.4s infinite;
 }
 .pot:active .gold {
   filter: brightness(0.92);
@@ -316,9 +327,13 @@ body {
   top: 9vh;
 }
 [data-shape="low"] .title {
-  --s: min(0.062vw, 0.14vh);
-  right: 64%;
-  top: 34vh;
+  --s: min(0.08vw, 0.2vh);
+  left: var(--left);
+  right: auto;
+  top: 16vh;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(6 * var(--s));
 }
 .kept {
   left: 0;
@@ -337,6 +352,12 @@ body {
 }
 [data-showing="title"] .kept {
   opacity: 1;
+}
+[data-shape="low"] .kept {
+  left: var(--left);
+  right: auto;
+  flex-direction: column;
+  gap: 0;
 }
 
 /* How one begins: a light goes along the jelly. */
@@ -440,6 +461,93 @@ body {
 }
 [data-shape="low"] .hud .thread {
   display: none;
+}
+/* A high jelly would stand behind the score. */
+[data-shape="low"] .hud .score {
+  left: calc(var(--left) - 42 * var(--places) * var(--s) + 48px);
+  margin: 0;
+}
+[data-shape="low"] .hud .best {
+  right: auto;
+  width: 96px;
+  left: var(--left);
+}
+
+/* The thinnest skin of the run, as it looks through a loupe. */
+#ui .loupe {
+  --wide: calc(104px * var(--k));
+  left: calc(var(--left) + 4px);
+  bottom: calc(var(--bottom) + 34px * var(--k));
+  width: var(--wide);
+  height: var(--wide);
+  border-radius: 50%;
+  visibility: hidden;
+}
+#ui .loupe.shown {
+  visibility: visible;
+}
+/* A touch anywhere brings the next jelly, also one that lands here. */
+[data-showing="ready"] .loupe {
+  pointer-events: auto;
+}
+.loupe canvas {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: calc(4px * var(--k)) solid transparent;
+  border-radius: 50%;
+  background: linear-gradient(#fff0c4, #c98a34 35%, #7a4513 72%, #f3c877) border-box;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.6);
+}
+.loupe .engraved {
+  --s: calc(0.21px * var(--k));
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 7px);
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.35em;
+  font-size: 0.9em;
+  color: var(--soft);
+}
+.loupe .engraved .tubes {
+  height: calc(100 * var(--s)) !important;
+}
+.loupe .send {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  width: calc(34px * var(--k));
+  height: calc(34px * var(--k));
+  border-radius: 50%;
+  background: #2c190d;
+  box-shadow: 0 0 0 1.5px rgb(255 226 188 / 0.35);
+}
+.loupe .send svg {
+  position: absolute;
+  inset: 22%;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#ui[data-shape="wide"] .loupe {
+  --wide: calc(150px * var(--k));
+  left: auto;
+  right: 8.5vw;
+  bottom: calc(50vh - 60px * var(--k));
+}
+[data-shape="wide"] .loupe .engraved {
+  --s: calc(0.3px * var(--k));
+}
+#ui[data-shape="low"] .loupe {
+  left: auto;
+  right: calc(var(--right) + 34px);
+  bottom: 30vh;
 }
 
 /* The pause and the settings. */
@@ -593,6 +701,11 @@ body {
   18% { opacity: 1; }
   52% { opacity: 1; }
   62%, 100% { transform: translateX(var(--long)); opacity: 0; }
+}
+@keyframes call {
+  0%, 60%, 100% { transform: scale(1); }
+  18% { transform: scale(1.09, 1.12); }
+  34% { transform: scale(0.98); }
 }
 @keyframes come {
   from { opacity: 0; }

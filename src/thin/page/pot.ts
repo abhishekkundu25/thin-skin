@@ -69,6 +69,11 @@ export class Pot {
     if (times > 1 && !isCalm()) play(this.times, more ? spring((p) => ({ transform: `scale(${1.5 - 0.5 * p})` }), 1.6) : [{ transform: "translateY(0)" }, { transform: "translateY(6px)" }, { transform: "translateY(0)" }], { duration: more ? 520 : 260 });
   }
 
+  /** Asks to be pressed. */
+  call(on: boolean): void {
+    this.button.classList.toggle("calls", on);
+  }
+
   /** Nothing can be kept yet. */
   refuse(): void {
     play(this.button, isCalm() ? [{ opacity: 0.4 }, { opacity: 1 }] : [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 320 });
@@ -77,7 +82,7 @@ export class Pot {
   /** All of it is gone: into the score, or on the floor. */
   empty(): void {
     this.can = false;
-    this.button.classList.remove("can");
+    this.button.classList.remove("can", "calls");
     this.need.textContent = "";
     this.multiply(1);
   }

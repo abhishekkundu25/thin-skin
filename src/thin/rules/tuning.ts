@@ -10,6 +10,8 @@ export const GRIP = { metre: 89, finger: 1.45, least: 0.6, most: 3 } as const;
 export const TUNING = {
   /** Points for a skin of one millimetre. They double when the skin halves, until it is hardly more than `least`. */
   worth: 50, least: 0.08,
+  /** But a cut that counts never pays less than this, times what multiplies it. */
+  floor: 10,
   /** Every cut brings the line nearer to the honey: to this part of what it was. One that was too thick does so twice. */
   closer: 0.75,
   /** The line of a new jelly in millimetres: of the first, and where it has come to at full heat. After that it hardly moves. */

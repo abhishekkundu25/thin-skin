@@ -80,7 +80,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     let gain = 0;
     if (counts) {
       // What was thin already pays only for how much thinner it got.
-      gain = Math.max(1, Math.round(hanging.times * (worth(skin) - worth(event.before)) * (1 + tuning.moving * wobble)));
+      gain = Math.round(hanging.times * Math.max(tuning.floor, (worth(skin) - worth(event.before)) * (1 + tuning.moving * wobble)));
       hanging.pot += gain;
       hanging.times++;
       hanging.skin = Math.min(hanging.skin ?? Infinity, skin);

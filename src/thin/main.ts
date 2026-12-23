@@ -43,7 +43,7 @@ const flow = new Flow({
   words: () => page.tell(rules.tally, before),
   next: () => begin("ready"),
 });
-const page = createPage(document.querySelector<HTMLElement>("#ui")!, settings, () => bench.half, rules.records, {
+const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, settings, () => bench.half, rules.records, {
   onKeep: keepIt,
   onPause: () => halt(true),
   onResume: () => halt(false),
@@ -115,7 +115,10 @@ function advance(real: number, gap = real): void {
     if (event.kind === "run" && event.phase === "start") {
       flow.start();
       page.show("play");
-    } else if (event.kind === "burst" && rules.learns) page.forgive();
+    } else if (event.kind === "burst" && rules.learns) {
+      page.show("burst");
+      page.forgive();
+    } else if (event.kind === "run" && event.phase === "ready" && page.showing === "burst") page.show("ready");
     else if (event.kind === "run" && event.phase === "over") {
       flow.over();
       page.show("burst");
@@ -123,6 +126,7 @@ function advance(real: number, gap = real): void {
   }
   picture.hear(events, real);
   stand.draw(real, gap);
+  page.look(real);
   sound.hear(events, real);
   page.hear(events);
   if (!settings.buzz) return;

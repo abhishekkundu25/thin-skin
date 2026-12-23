@@ -7,11 +7,13 @@ import { isCalm, play, spring } from "./motion";
 import { pixelsOf, zoomOf, type Area, type Oval, type Point } from "./places";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
-import { drawTubes, skinOf } from "./tubes";
+import { drawTubes, skinOf, tubeLine } from "./tubes";
 import { inMillimetres, number } from "./words";
 
 /** Milliseconds: a gain waits beside its number, and flies to the pot. What was kept takes as long to the score. */
 const READ = 330, FLY = 300;
+/** Seconds for which it is told that something was better than ever. */
+const GOLDEN = 2.6;
 /** Of the canvas of a gain, in pixels of a phone. */
 const WIDE = 130, HIGH = 44;
 
@@ -32,6 +34,10 @@ export class Hud {
   private burst: Extract<GameEvent, { kind: "burst" }> | null = null;
   /** What is on its way to the pot, and the seconds until it is there. */
   private coming: { pot: number; wait: number } | null = null;
+  private isBest = false;
+  private hasKept = false;
+  /** Seconds for which something else stands below the score. */
+  private golden = 0;
 
   constructor(parent: Element, private readonly half: () => Spot, private readonly records: Records, onKeep: () => void) {
     this.root = add(parent, "hud");
@@ -86,7 +92,8 @@ export class Hud {
           this.keep(event);
           break;
         case "record":
-          if (event.what === "score") this.gold("new best");
+          if (event.what === "score") this.isBest = true;
+          if (event.what !== "pot") this.gold(event.what === "skin" ? `thinnest ever, ${inMillimetres(event.value)} mm` : "new best");
           break;
       }
     }
@@ -102,9 +109,12 @@ export class Hud {
     if (this.coming && (this.coming.wait -= dt) <= 0) {
       this.pot.fill(this.coming.pot);
       this.coming = null;
+      // Who has never kept one may not know that one can.
+      this.pot.call(this.records.runs === 0 && !this.hasKept);
     }
     this.pot.frame(dt);
     this.score.frame(dt);
+    if (this.golden > 0 && (this.golden -= dt) <= 0) this.plain();
   }
 
   private get room(): { width: number; height: number } {
@@ -151,6 +161,7 @@ export class Hud {
 
   private keep({ gain, score, peeled }: Extract<GameEvent, { kind: "kept" }>): void {
     this.coming = null;
+    this.hasKept = true;
     this.tag.leave();
     this.pot.empty();
     // A thread of honey is drawn up from the pot to the score, and lets go below.
@@ -160,9 +171,9 @@ export class Hud {
     if (peeled) this.shout("Peeled");
   }
 
-  /** One large word, for what hardly ever happens. */
+  /** A few large words, for what hardly ever happens. */
   private shout(text: string): void {
-    this.word.textContent = text;
+    this.word.replaceChildren(tubeLine(text, 1.4, 8));
     play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }], { duration: 1900 });
   }
 
@@ -171,17 +182,27 @@ export class Hud {
     this.pot.empty();
   }
 
+  /** Says for a moment what was reached, below the score. */
   private gold(text: string): void {
     this.best.textContent = text;
     this.best.classList.add("gold");
+    this.golden = GOLDEN;
+    if (!isCalm()) play(this.best, spring((p) => ({ transform: `scale(${1.25 - 0.25 * p})` }), 1.5), { duration: 600 });
+  }
+
+  /** What has to be beaten, or that it is. */
+  private plain(): void {
+    const { best: { score } } = this.records;
+    this.best.classList.toggle("gold", this.isBest);
+    this.best.textContent = this.isBest ? "new best" : score ? `best ${number(score)}` : "";
   }
 
   private reset(): void {
-    const { best } = this.records;
     this.coming = null;
     this.tag.leave();
     this.score.set(0);
-    this.best.classList.remove("gold");
-    this.best.textContent = best.score ? `best ${number(best.score)}` : "";
+    this.isBest = false;
+    this.golden = 0;
+    this.plain();
   }
 }

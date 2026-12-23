@@ -6,6 +6,7 @@ import { add } from "./dom";
 import { Hud } from "./hud";
 import { isCalm, play, setCalm, spring } from "./motion";
 import { Panel } from "./panel";
+import { Photo } from "./photo";
 import { pixelsOf, shapeOf, zoomOf } from "./places";
 import type { Settings } from "./settings";
 import { tubeLine } from "./tubes";
@@ -34,6 +35,8 @@ export interface Page {
   show(showing: Showing): void;
   /** What hangs there from now on. `grip` is how much farther out lines are here than for a mouse. */
   hang(order: Order, grip: number): void;
+  /** Call it right after the game was drawn. */
+  look(real: number): void;
   /** A run is over: what one reads about it. `before` are the records that it had to beat. */
   tell(tally: Tally, before: Best): void;
   /** Where it is shown how to swipe, from one place of the bench to another. */
@@ -48,13 +51,15 @@ export interface Page {
   /** The window has another size. */
   place(): void;
   readonly isHalted: boolean;
+  readonly showing: Showing;
 }
 
 const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg>`;
 const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg>`;
 
-export function createPage(root: HTMLElement, settings: Settings, half: () => Spot, records: Records, hooks: PageHooks): Page {
-  const hud = new Hud(root, half, records, hooks.onKeep);
+/** `game` is what the jelly is drawn on. */
+export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, hooks: PageHooks): Page {
+  const hud = new Hud(root, half, records, hooks.onKeep), photo = new Photo(root, game, half, hooks.onPress);
 
   const title = add(root, "title", "h1");
   title.setAttribute("aria-label", NAME.map(([word]) => word).join(" "));
@@ -103,7 +108,14 @@ export function createPage(root: HTMLElement, settings: Settings, half: () => Sp
     get isHalted() {
       return panel.isOpen;
     },
-    hear: (events) => hud.hear(events),
+    get showing() {
+      return showing;
+    },
+    hear(events) {
+      hud.hear(events);
+      photo.hear(events);
+    },
+    look: (real) => photo.look(real),
     frame(real) {
       hud.frame(real);
       total.frame(real);
@@ -117,16 +129,20 @@ export function createPage(root: HTMLElement, settings: Settings, half: () => Sp
       root.dataset.showing = now;
       button.setAttribute("aria-label", isWaiting() ? "Settings" : "Pause");
       hint.classList.remove("shown");
-      waits = now === "title" ? HINTS.title : now === "ready" ? HINTS.again : Infinity;
-      hinted.textContent = now === "title" ? "Swipe" : "";
-      if (now === "play") root.classList.remove("told");
+      const isNew = records.runs === 0;
+      waits = now === "title" || (now === "ready" && isNew) ? HINTS.title : now === "ready" ? HINTS.again : Infinity;
+      hinted.textContent = now === "title" || isNew ? "Swipe" : "";
+      if (now === "play") {
+        root.classList.remove("told");
+        photo.hide();
+      }
       if (now === "title") {
         const { score, skin } = records.best;
         kept.innerHTML = score ? `<span>Best <b>${number(score)}</b></span>${skin === null ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
         if (!isCalm()) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
       }
       // The letters drip away, as thick as honey does.
-      if (was === "title" && now === "play" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" }));
+      if (was === "title" && now !== "title" && !isCalm()) letters.forEach((letter, i) => play(letter, [{ transform: "none", opacity: 1 }, { transform: "translateY(26%) scaleY(1.35)", opacity: 0 }], { duration: 420, delay: ((i * 5) % 8) * 22, easing: "ease-in", fill: "both" }));
     },
     hang: (order, grip) => hud.hang(order, grip),
     tell(tally, before) {
@@ -138,6 +154,7 @@ export function createPage(root: HTMLElement, settings: Settings, half: () => Sp
       lost.innerHTML = told.map((one) => `<span>${one}</span>`).join("");
       says.textContent = [`${tally.score} points`, text, ...told].filter(Boolean).join(". ");
       root.classList.add("told");
+      photo.show();
       if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
     },
     point(a, b) {

@@ -60,9 +60,11 @@ describe("a cut", () => {
   });
 
   it("pays only for how much thinner it got where it was thin already", () => {
-    const fresh = table().cut(1).gain, again = table().cut(1, { before: 1.2 }).gain;
+    const fresh = table().cut(0.5).gain, again = table().cut(0.5, { before: 0.6 }).gain, nothing = table().cut(3, { before: 3.1 }).gain;
     expect(again).toBeLessThan(0.25 * fresh);
-    expect(again).toBeGreaterThan(0);
+    expect(again).toBeGreaterThan(nothing);
+    // Every cut that counts is worth something.
+    expect(nothing).toBe(TUNING.floor);
   });
 
   it("counts only inside of the line, which every cut brings nearer", () => {
