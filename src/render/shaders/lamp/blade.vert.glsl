@@ -6,7 +6,7 @@ uniform vec2 uHalf;
 uniform float uPoint;
 out vec2 vAt; // metres from where it comes into the jelly, and pixels from the line
 flat out float vLong;
-const float BEYOND = 1.6, REACH = 9.0;
+const float BEYOND = 3.0, REACH = 9.0;
 void main() {
   vec2 way = uAim.zw - uAim.xy;
   float wide = max(length(way), 1e-4);
