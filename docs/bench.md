@@ -29,6 +29,34 @@ export default (half) => ({
 
 By hand: open `/bench.html`, in which nothing happens by itself, and use `bench.do(...)`, `page.stroke(...)`, `page.step(1 / 60)` and `page.draw(1 / 60)`. Tests need no browser: `new JellyBench(scene)` takes anything with the four functions of `Scene`, see `tests/bench.test.ts`.
 
+## Where the cut goes, and when
+The cut is a straight line in the picture, in the plane through it and the eye. Its direction is that from where the blade came into the jelly to where it goes out. But it lies where the blade **passed the honey**, not on the two ends.
+
+Nobody swipes straight. A thumb turns around its root and goes in a bow, which on a phone is four millimetres deep. Hands made of code (bows, shaking and events as mice and fingers have them, all within 3.5 mm of the honey) say what a line makes of that, compared with how near the trail was seen to pass the honey:
+
+| Line | Mouse: off by, 50% / 95% | Thumb: off by, 50% / 95% | Thumb: bursts though the trail went past |
+|---|---|---|---|
+| Straight from in to out | 0.20 / 0.42 mm | 1.01 / 2.53 mm | 24.5% |
+| The straight line that fits the way best | 0.07 / 0.18 | 0.36 / 0.91 | 7.7% |
+| That direction, where the blade passed the honey | 0.02 / 0.06 | 0.01 / 0.05 | 0.0% |
+
+Around that place the way is smoothed by a parabola, which takes the shaking out. All of it is seen from the jelly, and against the honey as it was drawn at that moment, so a jelly that swings and turns is cut where the blade has met it.
+
+**When.** The number does not change any more once the blade has passed the honey (at 80% of the way by 0.01 mm, where a line from in to out still moves by 0.4 mm with a thumb). So the cut is made when the blade will be out of the jelly within 0.035 seconds, two frames early: the gap takes as long to open, and so it opens under the tip as that leaves. A slow blade cuts when it is out. One that has been in the honey for 0.07 seconds bursts it at once, and does not wait for the other side.
+
+A stroke that begins or ends inside counts when the blade has gone through half of the jelly there, and when it was fast as the finger was lifted. So one can stop in the jelly and lift the finger, and nothing is cut. Slower than `SLOWEST` a finger only strokes. A stroke that cuts nothing is told as `past`, once.
+
+`bench.aim` is that same line for the way so far, for the picture.
+
+## The skin
+`skin` is the way from the face of the cut to the honey, in the jelly as it is bent at that moment, which is how it is drawn. The honey is a formula (`geometry/core.ts`), of which `honey.ts` knows some two thousand points. The nearest of them is only where a search on the formula begins. Against brute force it is right to 0.01 mm, wild or calm (`tests/bench.test.ts`), and to that of the same jelly when it has come to rest it differs by 0.007 mm (50%) and 0.03 mm (95%).
+
+- The cutter used to move a plane by up to half a millimetre when it could not close the face, and told nobody. Now that is five hundredths at most, and counted.
+- Where an earlier cut has taken the jelly away, a plane can pass the honey nearer than its face does. What is told is the face.
+- `before` is how much jelly was there, straight out from the same place. It is never less than `skin`, and the same when a cut has taken nothing off the thin place.
+- `thinnest` is the least of all that was told, and of the walls of the mould. `bare` counts the points of the honey by the area each stands for.
+- A slice below 0.3 mm on average is none, and the stroke is told as `past`.
+
 ## What one sees is what counts
 The blade cuts in the plane through the eye and its line. So what counts is the outline of the honey as lines of sight meet it, as if jelly did not bend light. `node scripts/bench-sight.mjs` measures how far the honey as drawn is from there, on the bench as it is played: for 60 directions of a swipe it compares the outline of the pixels that the shader takes for honey with the line at which a cut turns from a shave into a burst.
 
@@ -36,9 +64,9 @@ The blade cuts in the plane through the eye and its line. So what counts is the 
 |---|---|---|
 | The renderer of Jelly Slice, which bends the honey as well: it looks 3 mm larger than it is, up to 10 | 5.4 / 9.8 | 5.8 / 7.5 |
 | Straight lines of sight, on which places at rest go straight from the near face to the far one | 0.07 / 0.2 | 1.0 / 2.5 |
-| The same with `Interior`, worked out without a GPU | 0.02 / 0.11 | 0.05 / 0.17 |
+| The same with `Interior` below, which is how it is drawn now | 0.06 / 0.1 | 0.06 / 0.1 |
 
-A pixel is 0.06 mm there. Cuts leave less of a wobble than coming in does, so after them the second row is at 0.1 / 0.2.
+A pixel is 0.06 mm there. Only where a part of the honey hides behind another part of a jelly (duck, ring, bear) single directions are off by up to 0.8 mm.
 
 ### For the picture: `Interior`
 A jelly that wobbles is also bent inside. Whoever goes straight from the place at rest of the near face to that of the far one draws the honey up to 2.5 mm beside its place in the first half second, and again after a cut, which is when a quick hand cuts. The faces do not tell what is between them.

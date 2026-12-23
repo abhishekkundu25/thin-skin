@@ -235,24 +235,64 @@ describe("the skin", () => {
 });
 
 describe("a stroke", () => {
-  test("cuts in the frame in which it leaves the jelly, along a straight line from where it came in", () => {
-    const bench = hanging({ turn: 0 }), kindsOf: string[][] = [];
-    play(bench, 1);
-    // A thumb goes in a bow.
-    const at = (t: number): Spot => ({ x: 2.1 + 0.25 * Math.sin(Math.PI * t), y: 4 - 8 * t });
-    bench.stroke("start", at(0));
-    for (let k = 1; k <= 12; k++) {
-      bench.stroke("move", at(k / 12));
-      const events = bench.step(FRAME);
-      kindsOf.push(kinds(events));
-      const shave = events.find((event): event is Shave => event.kind === "shave");
-      if (!shave) continue;
-      // Both ends are where the bow was, and between them it is straight.
-      for (const { x, y } of [shave.from, shave.to]) expect(x).toBeCloseTo(at((4 - y) / 8).x, 1);
+  /** How near a way of the blade comes to the honey as it is drawn now, in millimetres where the honey is and not in the plane of the blade. */
+  const passes = (bench: JellyBench, way: readonly Spot[]): number => {
+    const places = carried(bodyOf(bench), finely("dome"));
+    let least = Infinity;
+    for (let i = 0; i < places.length; i += 3) {
+      const near = EYE / (EYE - places[i + 2]!), x = places[i]! * near, y = places[i + 1]! * near;
+      for (const spot of way) least = Math.min(least, Math.hypot(spot.x - x, spot.y - y) / near);
     }
-    const when = kindsOf.findIndex((list) => list.includes("shave"));
-    expect(when).toBeGreaterThan(4);
-    expect(when).toBeLessThan(9);
+    return least * MM;
+  };
+
+  test.each([["straight", 0], ["in a bow around the honey", 0.3], ["in a bow away from it", -0.3]])("cuts where the blade passes the honey, when it goes %s", (_, bow) => {
+    const bench = hanging({ turn: 0 }), when: string[][] = [];
+    play(bench, 3);
+    const at = (t: number): Spot => ({ x: 1.95 + bow * (4 * t * (1 - t) - 1), y: 4 - 8 * t }), seen = passes(bench, Array.from({ length: 600 }, (_, i) => at(i / 600)));
+    let shave: Shave | undefined;
+    bench.stroke("start", at(0));
+    for (let k = 1; k <= 24; k++) {
+      bench.stroke(k === 24 ? "end" : "move", at(k / 24));
+      const events = bench.step(FRAME);
+      when.push(kinds(events));
+      shave ??= events.find((event): event is Shave => event.kind === "shave");
+    }
+    expect(seen).toBeGreaterThan(1);
+    expect(Math.abs(shave!.skin - seen)).toBeLessThan(0.05);
+    expect(when.flat()).toEqual(["shave"]);
+    // The blade goes out of the jelly in frame 15 or 16, and the gap is there in the picture of that.
+    const cut = when.findIndex((list) => list.length > 0);
+    expect(cut).toBeGreaterThan(11);
+    expect(cut).toBeLessThan(16);
+  });
+
+  test.each([["towards the blade", 1, 2.55], ["away from it", -1, 1.5]])("cuts a jelly that swings %s where the blade has met it", (_, way, x) => {
+    const bench = hanging({ turn: 0, swing: 1.2, beat: 0.5 }), state = () => [...bench.pieces.values()][0]!.state;
+    // It is fastest in the middle.
+    while (Math.abs(state().middle[0]) > 0.05 || state().drift[0] * way < 0) bench.step(FRAME);
+    let least = Infinity, shave: Shave | undefined;
+    bench.stroke("start", { x, y: 4 });
+    for (let k = 1; k <= 16; k++) {
+      const from = { x, y: 4 - 0.5 * (k - 1) }, to = { x, y: 4 - 0.5 * k };
+      if (!shave) least = Math.min(least, passes(bench, Array.from({ length: 40 }, (_, i) => ({ x: from.x, y: from.y + ((to.y - from.y) * i) / 40 }))));
+      bench.stroke("move", to);
+      shave ??= bench.step(FRAME).find((event): event is Shave => event.kind === "shave");
+    }
+    // It goes four millimetres in the time of the stroke, and half of one in a frame.
+    expect(least).toBeGreaterThan(0.3);
+    expect(Math.abs(shave!.skin - least)).toBeLessThan(0.35);
+  });
+
+  test("bursts the honey while the blade is in it, and does not wait for the end", () => {
+    const bench = hanging({ turn: 0 }), events: GameEvent[] = [];
+    bench.stroke("start", { x: -4, y: 0.2 });
+    for (let k = 1; k <= 20 && !events.some(({ kind }) => kind === "burst"); k++) {
+      bench.stroke("move", { x: -4 + 0.2 * k, y: 0.2 });
+      events.push(...bench.step(FRAME));
+    }
+    expect(kinds(events)).toContain("burst");
+    expect(bench.blade.at.x).toBeLessThan(0);
   });
 
   test("that ends inside counts when it was fast and nearly through, and else can be taken back", () => {
@@ -261,13 +301,15 @@ describe("a stroke", () => {
     expect(lift(0, 6)).toEqual(["past"]);
     const bench = hanging({ turn: 0 }), events = swipe(bench, { x: 2.1, y: 4 }, { x: 2.1, y: -0.9 }, 6);
     expect(kinds(events)).toEqual(["shave"]);
-    // It stops before it is lifted.
-    const slow = hanging({ turn: 0 });
+    // It stops, as a hand does, before it is lifted.
+    const slow = hanging({ turn: 0 }), told: GameEvent[] = [];
     slow.stroke("start", { x: 2.1, y: 4 });
-    slow.stroke("move", { x: 2.1, y: -0.9 });
-    const told = [...play(slow, 0.3)];
-    slow.stroke("end", { x: 2.1, y: -0.9 });
-    expect(kinds([...told, ...play(slow, 0.1)])).toEqual(["past"]);
+    for (let k = 1; k <= 30; k++) {
+      const t = Math.min(1, k / 20);
+      slow.stroke(k === 30 ? "end" : "move", { x: 2.1, y: 4 - 4.9 * t * t * (3 - 2 * t) });
+      told.push(...slow.step(FRAME));
+    }
+    expect(kinds(told)).toEqual(["past"]);
   });
 
   test("that begins inside counts when it goes through most of the jelly", () => {

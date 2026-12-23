@@ -229,8 +229,8 @@ export class JellyBench implements Bench {
     this.pace += clamp(goal.pace - this.pace, -goal.rate * wait, goal.rate * wait);
     const dt = wait * this.pace;
     if (wait > 0 && blade.active) {
-      const isEnd = !blade.down, { at, way } = blade, jelly = this.jelly?.isReady ? this.look(dt) : null;
-      blade.sweep(wait, jelly, (line) => this.cut(line));
+      const isEnd = !blade.down, { at, way } = blade, now = () => (this.jelly?.isReady ? this.look(dt) : null);
+      blade.sweep(wait, now(), (line) => (this.cut(line), now()));
       if (isEnd && !this.hasCut && way > TAP) this.events.push({ kind: "past", time: this.time, stroke: blade.stroke, at });
       this.tellBlade(wait);
     }
@@ -243,8 +243,15 @@ export class JellyBench implements Bench {
     const { jelly } = this;
     if (!jelly) return null;
     if (!this.look_) {
-      const { pose, thread: { point }, piece: { surface } } = jelly, { x, y, z } = toWorld(pose, point.x, point.y, point.z);
-      this.look_ = { outline: new Outline(surface.position), ...seen(x, y, z), dx: 0, dy: 0 };
+      const { pose, thread: { point }, lodging, honey: { points }, piece: { surface, state: { position } } } = jelly, { x, y, z } = toWorld(pose, point.x, point.y, point.z), at = seen(x, y, z);
+      const honey = new Float32Array((2 * points.length) / 3), here: Vec = [0, 0, 0];
+      for (let v = 0; v < honey.length / 2; v++) {
+        lodging.place(position, points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!, here);
+        const near = nearness(here[2]);
+        honey[2 * v] = here[0] * near - at.x;
+        honey[2 * v + 1] = here[1] * near - at.y;
+      }
+      this.look_ = { outline: new Outline(surface.position), honey, ...at, dx: 0, dy: 0 };
     }
     const { piece: { state: { drift: [vx, vy], middle: [, , z] } } } = jelly, near = nearness(z);
     return { ...this.look_, dx: vx * near * dt, dy: vy * near * dt };

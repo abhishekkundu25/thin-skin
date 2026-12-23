@@ -39,6 +39,8 @@ export const SLICES = { most: 6, fades: 0.25 } as const;
 export const SLOWEST = 1.2;
 /** Real seconds over which the speed of the blade is taken. */
 export const BLADE_MEMORY = 0.05;
+/** The cut is made when the blade will be out of the jelly in so many real seconds, or has been in the honey for so many. */
+export const SOON = 0.035, TOUCH = 0.07;
 /** A cut that begins or ends inside of the jelly counts when the blade has made this part of the way through it, and is this fast when it is lifted. */
 export const WITHIN = { part: 0.5, speed: 4 } as const;
 /** So far beside the jelly a tap is still on it. */

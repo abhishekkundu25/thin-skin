@@ -1,10 +1,10 @@
 import type { Spot } from "../contract.ts";
-import { BLADE_MEMORY, SLOWEST, WITHIN } from "./feel.ts";
+import { BLADE_MEMORY, SLOWEST, SOON, TOUCH, WITHIN } from "./feel.ts";
 import type { Outline } from "./outline.ts";
 
 /** The straight cut that a hand has made, at the moment at which it is made. */
 export interface Line {
-  /** Where the blade came into the jelly and where it went out. */
+  /** Where it goes into the jelly and where it comes out. */
   readonly from: Spot;
   readonly to: Spot;
   /** Of the blade on this way, in metres in a real second. */
@@ -12,9 +12,11 @@ export interface Line {
   readonly stroke: number;
 }
 
-/** The jelly as the blade sees it: its outline as it was drawn last, the point that it hangs by, and how far that goes in the frame at hand. */
+/** The jelly as it was drawn last, and how far it goes in the frame at hand. x and y are those of the point that it hangs by. */
 export interface Seen extends Spot {
   readonly outline: Outline;
+  /** Points on the honey in the picture, seen from the point that the jelly hangs by, packed xy. */
+  readonly honey: Float32Array;
   readonly dx: number;
   readonly dy: number;
 }
@@ -22,16 +24,24 @@ export interface Seen extends Spot {
 /** A place of the blade as seen from the point that the jelly hangs by, at that moment, and when that was in real seconds. */
 interface Mark extends Spot {
   readonly time: number;
+  /** The honey as it was drawn then. */
+  readonly honey: Float32Array;
 }
 
-/** So finely the way of the blade is compared with the outline, in metres. */
+/** So finely the way of the blade is looked at, in metres. */
 const FINE = 0.08;
+/** The part of its way over which the blade is smoothed where it passes the honey. */
+const SMOOTH = 0.22;
+/** A line is only known when the blade has gone so far. */
+const SHORTEST = 0.25;
 
 /**
- * Finds the cut that a stroke makes: straight from where the blade came into the jelly to where it goes out. All of it is
- * seen from the jelly, so one that swings is cut where the blade has met it, not where it was before.
+ * Finds the cut that a stroke makes. Its direction is straight from where the blade came into the jelly to where it goes out,
+ * and it lies just where the blade has passed the honey. A thumb goes in a bow: straight from in to out would burst every
+ * fourth jelly that the blade was seen to pass, or leave millimetres where it nearly touched. docs/bench.md has the numbers.
  *
- * The cut is made when the blade leaves the jelly. Nothing before that knows where the hand will go.
+ * All of it is seen from the jelly and against the honey as it was drawn at that moment, so one that swings and turns is cut
+ * where the blade has met it, not where it was before.
  */
 export class Blade {
   down = false;
@@ -42,14 +52,18 @@ export class Blade {
   speed = 0;
   /** How far it has gone in this stroke. */
   way = 0;
-  /** Where it has been since the last frame, and the place before that. */
+  /** Where it has been since the last frame. */
   private fresh: Spot[] = [];
   private last: Mark | null = null;
   private clock = 0;
   private lifted = false;
-  /** Where it came into the jelly, or where the stroke began if that was inside. */
-  private entry: (Mark & { readonly isWithin: boolean }) | null = null;
-  private isInside = false;
+  /** Its way since it came into the jelly, or since the stroke began if that was inside. Empty while it is outside. */
+  private marks: Mark[] = [];
+  private isWithin = false;
+  /** It has made its cut and has yet to leave what was the jelly before that. */
+  private leaves: Outline | null = null;
+  /** Since when it is in the honey. */
+  private touched = Infinity;
   private readonly lately: { readonly time: number; readonly way: number }[] = [];
   private gone = 0;
 
@@ -84,74 +98,92 @@ export class Blade {
 
   /** The jelly is another one now, or is gone. The way so far counts for nothing. */
   forget(): void {
-    this.entry = this.last = null;
-    this.isInside = this.lifted = false;
+    this.last = this.leaves = null;
+    this.marks = [];
+    this.lifted = false;
+    this.touched = Infinity;
     this.fresh = [];
   }
 
   /** The straight cut as it would be if the blade went on like this, from one side of the jelly to the other. */
   aim(jelly: Seen): { readonly from: Spot; readonly to: Spot } | null {
-    const { entry, last } = this;
-    if (!entry || !last || !this.isInside) return null;
-    const line = through(jelly, entry, last);
+    const line = this.marks.length > 1 ? lineOf(this.marks, jelly) : null;
     return line && { from: line.from, to: line.to };
   }
 
-  /** Goes along the way since the last frame. `dt` is real time. `cut` says whether something was cut, after which the jelly is another one. */
-  sweep(dt: number, jelly: Seen | null, cut: (line: Line) => void): void {
+  /** Goes along the way since the last frame. `dt` is real time. Every cut makes the jelly another one, and returns that. */
+  sweep(dt: number, jelly: Seen | null, cut: (line: Line) => Seen | null): void {
     if (!this.active) return;
     const { fresh } = this, start = this.clock;
+    let now = jelly;
     this.clock += dt;
     this.measure(dt);
     this.fresh = [];
     // A blade that stands still is met by a jelly that swings.
     if (this.down && fresh.length === 0) fresh.push(this.at);
-    if (jelly) fresh.forEach((spot, i) => {
+    fresh.forEach((spot, i) => {
+      if (!now) return;
       const when = (i + 1) / fresh.length;
-      this.go({ x: spot.x - jelly.x - jelly.dx * when, y: spot.y - jelly.y - jelly.dy * when, time: start + dt * when }, jelly, cut);
+      now = this.go({ x: spot.x - now.x - now.dx * when, y: spot.y - now.y - now.dy * when, time: start + dt * when, honey: now.honey }, now, cut);
     });
-    if (!this.lifted) return;
-    if (jelly) this.leaveWithin(jelly, cut);
-    this.forget();
+    if (now && this.marks.length > 1 && !this.leaves) this.offerSoon(now, cut);
+    if (this.lifted) this.forget();
   }
 
   /** Follows it to its next place, in and out of the jelly. */
-  private go(to: Mark, jelly: Seen, cut: (line: Line) => void): void {
-    const outside = (p: Spot) => jelly.outline.outside({ x: p.x + jelly.x, y: p.y + jelly.y }), from = this.last;
+  private go(to: Mark, jelly: Seen, cut: (line: Line) => Seen | null): Seen | null {
+    const { last: from } = this;
+    let now: Seen | null = jelly;
     this.last = to;
     if (!from) {
-      this.isInside = outside(to) < 0;
-      this.entry = this.isInside ? { ...to, isWithin: true } : null;
-      return;
+      this.isWithin = isIn(jelly, to);
+      if (this.isWithin) this.marks = [to];
+      return now;
     }
-    const long = Math.hypot(to.x - from.x, to.y - from.y), steps = Math.max(1, Math.ceil(long / FINE)), at = (t: number): Mark => between(from, to, t);
-    for (let i = 1; i <= steps; i++) {
-      const inside = outside(at(i / steps)) < 0;
-      if (inside === this.isInside) continue;
-      let low = (i - 1) / steps, high = i / steps;
-      for (let k = 0; k < 8; k++) {
-        const middle = (low + high) / 2;
-        if (outside(at(middle)) < 0 === inside) high = middle;
-        else low = middle;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / FINE));
+    for (let i = 1, before = from; i <= steps && now; i++) {
+      const at = between(from, to, i / steps), { leaves, marks } = this;
+      if (leaves) {
+        if (leaves.outside({ x: at.x + now.x, y: at.y + now.y }) > 0) this.leaves = null;
+      } else if (isIn(now, at)) {
+        if (marks.length === 0) (this.isWithin = false), marks.push(edgeOf(now, before, at));
+        marks.push(at);
+      } else if (marks.length > 0) {
+        marks.push(edgeOf(now, at, before));
+        now = this.offer(now, cut, this.isWithin ? WITHIN.part : 0);
+        this.marks = [];
       }
-      const edge = at(high), { entry } = this;
-      this.isInside = inside;
-      this.entry = inside ? { ...edge, isWithin: false } : null;
-      if (!inside && entry) this.offer(entry, edge, jelly, cut, entry.isWithin ? WITHIN.part : 0);
+      before = at;
     }
+    return now;
   }
 
-  /** The finger is lifted over the jelly. If the blade was fast and has gone through most of it, it goes on by itself. */
-  private leaveWithin(jelly: Seen, cut: (line: Line) => void): void {
-    const { entry, last, isInside } = this;
-    if (isInside && entry && last && this.speed >= WITHIN.speed) this.offer(entry, last, jelly, cut, WITHIN.part);
+  /**
+   * Makes the cut before the blade is out of the jelly, if it will be in a moment and has passed the honey: where that was does
+   * not change any more. The gap needs as long to open. If the blade is in the honey that bursts, and not only at the end.
+   */
+  private offerSoon(jelly: Seen, cut: (line: Line) => Seen | null): void {
+    const { marks, speed, clock, down } = this, last = marks.at(-1)!, line = lineOf(marks, jelly);
+    if (!line) return;
+    if (!down) {
+      // Lifted over the jelly. If the blade was fast and has gone through most of it, it goes on by itself.
+      if (speed >= WITHIN.speed) this.offer(jelly, cut, WITHIN.part);
+      return;
+    }
+    this.touched = isInHoney(last) ? Math.min(this.touched, clock) : Infinity;
+    const isSoon = line.left <= speed * SOON && line.isPast && (!this.isWithin || line.part >= WITHIN.part), isIn = line.gap < 0 && clock - this.touched >= TOUCH;
+    if (!isSoon && !isIn) return;
+    const { outline } = jelly;
+    if (this.offer(jelly, cut, 0) !== jelly) this.leaves = outline;
+    this.marks = [];
   }
 
   /** Makes the cut if the blade has gone through at least this part of the jelly, and fast enough. */
-  private offer(from: Mark, to: Mark, jelly: Seen, cut: (line: Line) => void, part: number): void {
-    const long = Math.hypot(to.x - from.x, to.y - from.y), speed = long / Math.max(1 / 240, to.time - from.time);
-    const line = through(jelly, from, to);
-    if (line && speed >= SLOWEST && long >= part * line.long) cut({ from: line.from, to: line.to, speed, stroke: this.stroke });
+  private offer(jelly: Seen, cut: (line: Line) => Seen | null, part: number): Seen | null {
+    const { marks } = this, [first] = marks as [Mark], last = marks.at(-1)!, line = lineOf(marks, jelly);
+    if (!line || line.part < part) return jelly;
+    const speed = Math.hypot(last.x - first.x, last.y - first.y) / Math.max(1 / 240, last.time - first.time);
+    return speed >= SLOWEST ? cut({ from: line.from, to: line.to, speed, stroke: this.stroke }) : jelly;
   }
 
   /** The way of the blade in the last moments by the time it took. A mouse can be silent for a frame. */
@@ -166,13 +198,94 @@ export class Blade {
   }
 }
 
-const between = (a: Mark, b: Mark, t: number): Mark => ({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), time: a.time + t * (b.time - a.time) });
+const isIn = ({ outline, x, y }: Seen, at: Spot): boolean => outline.outside({ x: at.x + x, y: at.y + y }) < 0;
+const between = (a: Mark, b: Mark, t: number): Mark => ({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), time: a.time + t * (b.time - a.time), honey: b.honey });
 
-/** The line through two places, seen from the jelly, from where it enters the outline to where it leaves it. These are places of the bench. */
-function through({ outline, x, y }: Seen, a: Spot, b: Spot): { from: Spot; to: Spot; long: number } | null {
-  const long = Math.hypot(b.x - a.x, b.y - a.y);
-  if (long < 1e-4) return null;
-  const ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, at = (t: number): Spot => ({ x: x + a.x + ux * t, y: y + a.y + uy * t });
+/** Where the way from outside of the jelly to inside goes through its outline. */
+function edgeOf(jelly: Seen, outside: Mark, inside: Mark): Mark {
+  let low = 0, high = 1;
+  for (let k = 0; k < 8; k++) {
+    const middle = (low + high) / 2;
+    if (isIn(jelly, between(outside, inside, middle))) high = middle;
+    else low = middle;
+  }
+  return between(outside, inside, high);
+}
+
+/** Whether a place of the blade is over the honey: in every direction there is some of it that is farther out. */
+function isInHoney({ x, y, honey }: Mark): boolean {
+  for (let k = 0; k < 24; k++) {
+    const a = Math.cos((k * Math.PI) / 12), b = Math.sin((k * Math.PI) / 12);
+    if (farthest(honey, a, b).far < a * x + b * y) return false;
+  }
+  return true;
+}
+
+/** How far points in the picture reach in a direction, and which of them does. */
+function farthest(points: Float32Array, a: number, b: number): { readonly far: number; readonly at: number } {
+  let far = -Infinity, at = 0;
+  for (let i = 0; i < points.length; i += 2) {
+    const here = a * points[i]! + b * points[i + 1]!;
+    if (here > far) (far = here), (at = i);
+  }
+  return { far, at };
+}
+
+interface Course {
+  /** Where it enters the outline of the jelly and leaves it, in places of the bench. */
+  readonly from: Spot;
+  readonly to: Spot;
+  /** The part of the way between these that the blade has made, and how far it has yet to go. */
+  readonly part: number;
+  readonly left: number;
+  /** Whether it has passed the place where the honey is nearest to the line. */
+  readonly isPast: boolean;
+  /** How far the blade was from the honey when it passed that place, below 0 in it. */
+  readonly gap: number;
+}
+
+interface Side {
+  readonly nx: number;
+  readonly ny: number;
+  /** How far the blade was from the honey, and where the line has to be for that. */
+  readonly gap: number;
+  readonly off: number;
+  readonly isPast: boolean;
+}
+
+/** The straight line that a way of the blade means. Null as long as nobody can tell. */
+function lineOf(marks: readonly Mark[], jelly: Seen): Course | null {
+  const first = marks[0]!, last = marks.at(-1)!, long = Math.hypot(last.x - first.x, last.y - first.y);
+  if (long < SHORTEST) return null;
+  const ux = (last.x - first.x) / long, uy = (last.y - first.y) / long;
+  // On either side of the honey. The blade passes on that on which it goes in less far.
+  const [a, b] = ([1, -1] as const).map((side) => {
+    const nx = -uy * side, ny = ux * side, now = farthest(jelly.honey, nx, ny), at = (jelly.honey[now.at]! - first.x) * ux + (jelly.honey[now.at + 1]! - first.y) * uy;
+    const s = Math.min(long, Math.max(0, at)), then = marks.find((mark) => (mark.x - first.x) * ux + (mark.y - first.y) * uy >= s) ?? last;
+    // How far the blade was from the honey as one saw it then.
+    const gap = smoothed(marks, first, ux, uy, nx, ny, s, SMOOTH * long) - farthest(then.honey, nx, ny).far;
+    return { nx, ny, gap, off: now.far + gap, isPast: at < 0.85 * long };
+  }) as [Side, Side];
+  const { nx, ny, off, gap, isPast } = a.gap > b.gap ? a : b, shift = off - nx * first.x - ny * first.y;
+  const line = through(jelly, { x: first.x + shift * nx, y: first.y + shift * ny }, { x: last.x + shift * nx, y: last.y + shift * ny });
+  return line && { from: line.from, to: line.to, part: long / Math.max(line.long, 1e-6), left: Math.max(0, line.far - long), isPast, gap };
+}
+
+/** How far out the way of the blade is, `s` metres along the line, without the shaking of the hand: a parabola that fits it best there. */
+function smoothed(marks: readonly Mark[], first: Mark, ux: number, uy: number, nx: number, ny: number, s: number, wide: number): number {
+  let m0 = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0, v0 = 0, v1 = 0, v2 = 0;
+  for (const { x, y } of marks) {
+    const z = ((x - first.x) * ux + (y - first.y) * uy - s) / wide, w = Math.exp(-z * z), out = nx * x + ny * y, z2 = z * z;
+    m0 += w, m1 += w * z, m2 += w * z2, m3 += w * z2 * z, m4 += w * z2 * z2;
+    v0 += w * out, v1 += w * z * out, v2 += w * z2 * out;
+  }
+  const a = m2 * m4 - m3 * m3, b = m1 * m4 - m2 * m3, c = m1 * m3 - m2 * m2, all = m0 * a - m1 * b + m2 * c;
+  return all > 1e-9 * m0 ** 3 ? (v0 * a - v1 * b + v2 * c) / all : v0 / m0;
+}
+
+/** The line through two places, seen from the jelly, from where it enters the outline to where it leaves it. `far` is how far that is from the first place. */
+function through({ outline, x, y }: Seen, a: Spot, b: Spot): { from: Spot; to: Spot; long: number; far: number } | null {
+  const long = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / long, uy = (b.y - a.y) / long, at = (t: number): Spot => ({ x: x + a.x + ux * t, y: y + a.y + uy * t });
   const middle = long / 2, most = 2 * outline.reach + long;
   /** Goes out from the middle of the two to where the jelly ends for good. */
   const edge = (way: 1 | -1): number => {
@@ -187,5 +300,5 @@ function through({ outline, x, y }: Seen, a: Spot, b: Spot): { from: Spot; to: S
     return low;
   };
   const near = edge(-1), far = edge(1);
-  return { from: at(near), to: at(far), long: far - near };
+  return { from: at(near), to: at(far), long: far - near, far };
 }
