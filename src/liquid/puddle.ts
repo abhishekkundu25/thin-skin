@@ -78,8 +78,6 @@ export interface Chart {
 }
 /** Cells across a tile, as in native/puddle/src/chart.rs. */
 export const PUDDLE_TILE = 4;
-/** The most tiles. */
-export const PUDDLE_TILES = 64 ** 2;
 
 const NOTHING: PuddleShot = { area: null, kinds: [], depths: new Float32Array(0), bytes: 0 };
 
