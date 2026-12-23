@@ -110,16 +110,17 @@ body {
 }
 .hud .score,
 .hud .best,
+.hud .beads,
 .hud .pot,
 .hud .times {
   transition: opacity 0.25s;
 }
-#ui:not([data-showing="play"]) :is(.hud .score, .hud .best, .hud .pot, .hud .times) {
+#ui:not([data-showing="play"]) :is(.hud .score, .hud .best, .hud .beads, .hud .pot, .hud .times) {
   opacity: 0;
   pointer-events: none;
 }
 /* The name has to be gone first. */
-[data-showing="play"] :is(.hud .score, .hud .best) {
+[data-showing="play"] :is(.hud .score, .hud .best, .hud .beads) {
   transition-delay: 0.3s;
 }
 .hud .score {
@@ -138,6 +139,48 @@ body {
 }
 .hud .best.gold {
   color: var(--gold);
+}
+/* The jellies of a set, and the gift at its end. */
+.hud .beads {
+  left: 50%;
+  top: calc(var(--top) + 78px * var(--k));
+  width: calc(80px * var(--k));
+  margin-left: calc(-40px * var(--k));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: calc(10px * var(--k));
+}
+.beads i {
+  width: calc(7px * var(--k));
+  height: calc(7px * var(--k));
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 1.2px solid rgb(255 226 188 / 0.4);
+}
+.beads i.now {
+  border-color: var(--ink);
+}
+.beads i.done {
+  border: 0;
+  background: radial-gradient(circle at 36% 30%, #fff6da 0 12%, #ffc04a 45%, #ef8d16);
+}
+.beads i:last-child {
+  width: calc(10px * var(--k));
+  height: calc(10px * var(--k));
+  border: 0;
+  background: radial-gradient(circle at 36% 30%, #ffe6dc 0 12%, #ff4a34 45%, #a30d1c);
+  opacity: 0.75;
+}
+.beads[data-gift="blue"] i:last-child {
+  background: radial-gradient(circle at 36% 30%, #e2f3ff 0 12%, #4aa3ff 45%, #1a4fc0);
+}
+.beads i.now:last-child {
+  opacity: 1;
+  box-shadow: 0 0 calc(12px * var(--k)) rgb(255 90 60 / 0.8);
+}
+.beads[data-gift="blue"] i.now:last-child {
+  box-shadow: 0 0 calc(12px * var(--k)) rgb(80 160 255 / 0.8);
 }
 
 /* The number at the thin place. */
@@ -471,6 +514,10 @@ body {
   right: auto;
   width: 96px;
   left: var(--left);
+}
+[data-shape="low"] .hud .beads {
+  left: calc(var(--left) + 48px);
+  top: calc(var(--top) + 88px);
 }
 
 /* The thinnest skin of the run, as it looks through a loupe. */

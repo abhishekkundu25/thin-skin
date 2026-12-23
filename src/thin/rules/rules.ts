@@ -164,7 +164,6 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       wants = true;
     },
     step(dt, happened) {
-      if (phase === "run") tally = { ...tally, seconds: tally.seconds + dt };
       for (const event of happened) {
         if (event.kind === "shave") shave(event);
         else if (event.kind === "burst") burst(event);
@@ -193,4 +192,4 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   };
 }
 
-const empty = (): Tally => ({ score: 0, skin: null, pot: 0, seconds: 0, cuts: 0, kept: 0, lost: 0, deep: 0 });
+const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0 });

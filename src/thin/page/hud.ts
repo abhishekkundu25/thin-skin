@@ -6,10 +6,11 @@ import { add } from "./dom";
 import { setLine } from "./letters";
 import { isCalm, play, spring } from "./motion";
 import { pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./places";
+import { Beads } from "./beads";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
 import { drawTubes, skinOf, tubeLine } from "./tubes";
-import { inMillimetres, number } from "./words";
+import { inMillimetres, number, stakes } from "./words";
 
 /** Milliseconds: a gain waits beside its number, and flies to the pot. What was kept takes as long to the score. */
 const READ = 330, FLY = 300;
@@ -24,6 +25,7 @@ export class Hud {
   private readonly root: HTMLElement;
   private readonly score: Digits;
   private readonly best: HTMLElement;
+  private readonly beads: Beads;
   private readonly tag: Tag;
   private readonly gain: HTMLCanvasElement;
   private readonly thread: HTMLElement;
@@ -37,6 +39,8 @@ export class Hud {
   /** What is on its way to the pot, and the seconds until it is there. */
   private coming: { pot: number; wait: number } | null = null;
   private isBest = false;
+  /** The thinnest skin of the jelly at hand. */
+  private thinnest = Infinity;
   private hasKept = false;
   /** Seconds for which something else stands below the score. */
   private golden = 0;
@@ -45,6 +49,7 @@ export class Hud {
     this.root = add(parent, "hud");
     this.score = new Digits(this.root, "score", "tube", "centre");
     this.best = add(this.root, "best");
+    this.beads = new Beads(this.root);
     this.thread = add(this.root, "thread");
     this.pot = new Pot(this.root, onKeep);
     this.tag = new Tag(this.root);
@@ -71,6 +76,8 @@ export class Hud {
           break;
         case "goal":
           this.pot.open(event.need, event.times ?? 1);
+          this.thinnest = Infinity;
+          this.beads.go(event.number);
           break;
         case "stroke":
           if (event.phase === "start") this.tag.leave();
@@ -122,7 +129,7 @@ export class Hud {
   /** The window has another size: where numbers may stand is between the score and the pot. */
   fit(): void {
     const low = shapeOf(innerWidth, innerHeight) === "low", line = this.best.getBoundingClientRect(), pot = this.pot.button.getBoundingClientRect();
-    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 20 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 4 };
+    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 38 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 4 };
   }
 
   private get room(): { width: number; height: number } {
@@ -145,7 +152,12 @@ export class Hud {
     this.shave = null;
     this.pot.multiply(times);
     if (need !== undefined) this.pot.nearer(need);
-    if (gain) this.fly(gain, pot);
+    if (!gain) return;
+    this.fly(gain, pot);
+    this.thinnest = Math.min(this.thinnest, skin);
+    // As long as it is true, which is until the jelly is gone.
+    const told = stakes({ score: this.score.value, pot, skin: this.thinnest }, this.records.best);
+    if (told) this.gold(told, Infinity);
   }
 
   /** What a cut has brought goes from its number to the pot. */
@@ -166,6 +178,7 @@ export class Hud {
   private keep({ gain, score, peeled }: Extract<GameEvent, { kind: "kept" }>): void {
     this.coming = null;
     this.hasKept = true;
+    this.plain();
     this.tag.leave();
     this.pot.empty();
     // A thread of honey is drawn up from the pot to the score, and lets go below.
@@ -203,15 +216,17 @@ export class Hud {
   }
 
   /** Says for a moment what was reached, below the score. */
-  private gold(text: string): void {
+  private gold(text: string, seconds = GOLDEN): void {
+    if (this.best.textContent === text) return;
     this.best.textContent = text;
     this.best.classList.add("gold");
-    this.golden = GOLDEN;
+    this.golden = seconds;
     if (!isCalm()) play(this.best, spring((p) => ({ transform: `scale(${1.25 - 0.25 * p})` }), 1.5), { duration: 600 });
   }
 
   /** What has to be beaten, or that it is. */
   private plain(): void {
+    this.golden = 0;
     const { best: { score } } = this.records;
     this.best.classList.toggle("gold", this.isBest);
     this.best.textContent = this.isBest ? "new best" : score ? `best ${number(score)}` : "";
@@ -222,7 +237,6 @@ export class Hud {
     this.tag.leave();
     this.score.set(0);
     this.isBest = false;
-    this.golden = 0;
     this.plain();
   }
 }

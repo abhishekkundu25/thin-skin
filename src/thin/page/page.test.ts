@@ -7,7 +7,7 @@ import { setLine } from "./letters.ts";
 import { Pulse } from "./phone.ts";
 import { pixelsOf, shapeOf, standOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
-import { fate, inMillimetres, verdict } from "./words.ts";
+import { fate, inMillimetres, stakes, verdict } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -49,13 +49,25 @@ test("a number is told in tenths, below one in hundredths, and what is there is 
 });
 
 test("the end says how far from the best it was, how deep, and what was spilled", () => {
-  expect(verdict({ score: 900 }, { score: 0 })).toEqual({ text: "", isBest: false });
-  expect(verdict({ score: 900 }, { score: 800 })).toEqual({ text: "New best", isBest: true });
-  expect(verdict({ score: 900 }, { score: 900 }).text).toBe("Exactly your best");
-  expect(verdict({ score: 900 }, { score: 1200 }).text).toBe("300 short of your best");
-  expect(verdict({ score: 100 }, { score: 12000 }).text).toBe("Best 12\u2009000");
+  const says = (score: number, best: number, lost = 0) => verdict({ score, lost }, { score: best });
+  expect(says(900, 0, 50)).toEqual({ text: "", isBest: false });
+  expect(says(900, 800)).toEqual({ text: "New best", isBest: true });
+  expect(says(900, 900).text).toBe("Exactly your best");
+  expect(says(900, 1200, 300).text).toBe("300 short of your best");
+  expect(says(900, 1200, 301).text).toBe("A new best was in the pot");
+  expect(says(100, 12000).text).toBe("Best 12\u2009000");
   expect(fate({ deep: 0.42, lost: 1640 })).toEqual(["0.42 mm too deep", "1\u2009640 spilled"]);
   expect(fate({ deep: 0.42, lost: 0 })).toEqual(["0.42 mm too deep"]);
+});
+
+test("a record that is within reach is told once it would fall, and never to a newcomer", () => {
+  const best = { score: 1000, skin: 0.5, pot: 400 };
+  expect(stakes({ score: 700, pot: 300, skin: 0.9 }, best)).toBeNull();
+  expect(stakes({ score: 700, pot: 301, skin: 0.9 }, best)).toBe("a new best if you keep it");
+  expect(stakes({ score: 100, pot: 50, skin: 0.4 }, best)).toBe("your thinnest if you keep it");
+  // It is one already.
+  expect(stakes({ score: 1200, pot: 300, skin: 0.9 }, best)).toBeNull();
+  expect(stakes({ score: 0, pot: 300, skin: 0.1 }, { score: 0, skin: null, pot: 0 })).toBeNull();
 });
 
 test("the number stands in the picture and beside the jelly, wherever the cut was", () => {

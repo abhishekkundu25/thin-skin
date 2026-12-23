@@ -7,7 +7,7 @@ import { ADMIRED, AGAIN, BURST, NEXT, TUNING } from "./tuning.ts";
 const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 };
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 const memory = (runs = 5, score = 1000, skin = 0.5, pot = 600): Keep => {
-  let kept = JSON.stringify({ runs, score, skin, pot, last: [] });
+  let kept = JSON.stringify({ runs, score, skin, pot });
   return { read: () => kept, write: (text) => void (kept = text) };
 };
 
@@ -233,7 +233,7 @@ describe("records", () => {
   });
 
   it("survive whatever is in the storage", () => {
-    for (const text of ["", "null", "7", "[]", "{", '{"score":"x","skin":-1,"pot":1e999,"last":7}']) {
+    for (const text of ["", "null", "7", "[]", "{", '{"score":"x","skin":-1,"pot":1e999}']) {
       expect(createRecords({ read: () => text, write() {} }).best).toEqual({ score: 0, skin: null, pot: 0 });
     }
   });

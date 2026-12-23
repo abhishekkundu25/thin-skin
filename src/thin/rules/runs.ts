@@ -30,7 +30,7 @@ export interface Report extends Tally {
 
 const FRAME = 1 / 60;
 /** The memory of somebody who has played before. */
-export const used: Keep = { read: () => JSON.stringify({ runs: 40, score: 1e9, skin: 0.001, pot: 1e9, last: [] }), write() {} };
+export const used: Keep = { read: () => JSON.stringify({ runs: 40, score: 1e9, skin: 0.001, pot: 1e9 }), write() {} };
 
 export function playRun(player: Player, seed: number, picture: Picture, { tuning, keep = used, longest = 1200, bench = createFlatBench(PICTURES[picture].half) }: { tuning?: Tuning; keep?: Keep; longest?: number; bench?: Table } = {}): Report {
   const { half, pixels, isFinger } = PICTURES[picture], rules = createRules(keep, tuning);
