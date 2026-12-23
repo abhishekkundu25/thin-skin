@@ -1,0 +1,144 @@
+import type { GameEvent, LiquidId, Spot } from "../contract";
+import { type Output, unit } from "./mix";
+import { depth, note, pitch, Song } from "./song";
+
+type EventOf<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
+const pan = ({ x }: Spot) => 0.76 * Math.tanh(x / 1.5);
+const pace = (speed: number) => Math.sqrt(unit(speed / 35));
+const liquid = (id: LiquidId | null) => id === "cherry" ? 1.15 : id === "raspberry" ? 1.29 : 1;
+
+export class Score {
+  private readonly song: Song;
+  private burst = -Infinity;
+  private lastCut = -Infinity;
+  private lastDrop = -Infinity;
+  private lastRecord = -Infinity;
+  private crowd = 0;
+  private over = false;
+
+  constructor(private readonly out: Output, seed: number) {
+    this.song = new Song(out, seed);
+  }
+
+  button(time: number, allowed = true) {
+    if (allowed) this.out.play("pearl", time, 0.18, 1.5, 0, 3);
+    else {
+      this.out.play("body", time, 0.18, 1.26, 0, 3);
+      this.out.play("body", time + 0.092, 0.14, 0.89, 0, 3);
+    }
+  }
+
+  hear(events: readonly GameEvent[], now: number) {
+    for (const e of events) {
+      switch (e.kind) {
+        case "run":
+          if (e.phase === "over") {
+            if (!this.over) this.break(now, 0, 1, 0);
+          } else {
+            this.over = false;
+            this.lastCut = this.lastRecord = this.lastDrop = -Infinity;
+            this.song.reset(now, e.phase === "ready");
+            this.out.cancel("count", now);
+            this.out.cancel("ring", now);
+            this.out.cancel("chord", now);
+          }
+          break;
+        case "heat": this.song.heat = unit(e.level); break;
+        case "dare": this.song.dare = unit(e.level); break;
+        case "hung":
+          this.song.skin = e.skin;
+          this.out.play("hang", now, 0.26, 0.91 + 0.12 * unit(e.skin / 20), pan(e.at), 3);
+          break;
+        case "blade":
+          if (!this.over) this.out.blade(now, pace(e.speed), pan(e.at));
+          break;
+        case "past":
+          if (!this.over) this.out.play("past", now, 0.133, 1.13, pan(e.at), 1);
+          break;
+        case "shave":
+          if (!this.over) this.shave(e, now);
+          break;
+        case "pot":
+          if (e.gain > 0) this.count(e, now);
+          break;
+        case "kept":
+          this.keep(e, now);
+          break;
+        case "record":
+          if (now - this.lastRecord < 0.32) break;
+          this.lastRecord = now;
+          this.out.play("pearl", now + 0.086, 0.094, pitch(7), -0.23, 2);
+          this.out.play("crystal", now + 0.177, 0.099, pitch(e.what === "skin" ? 14 : 12), 0.24, 3, "ring");
+          break;
+        case "burst":
+          this.break(now, e.deep, liquid(e.liquid), pan(e.at));
+          break;
+        case "gush":
+        case "splash":
+          if (now - this.lastDrop < 0.088 || now - this.burst < 0.55 || this.over) break;
+          this.lastDrop = now;
+          this.out.play("drip", now, 0.038 + 0.098 * unit(e.strength), liquid(e.liquid), pan(e.at), 0);
+          break;
+      }
+    }
+    if (now + 0.068 >= this.burst + 0.446) this.song.advance(Math.max(now, this.burst + 0.446));
+  }
+
+  private shave(e: EventOf<"shave">, now: number) {
+    this.song.skin = e.thinnest;
+    const side = pan(e.at);
+    const fast = pace(e.speed);
+    const weight = Math.sqrt(unit(e.slice / 0.22));
+    const thin = unit(depth(e.skin) / 6.65);
+    const n = note(e.skin);
+    this.crowd = 1 + this.crowd * Math.exp((this.lastCut - now) / 0.16);
+    this.lastCut = now;
+    const level = (0.73 + 0.27 * fast) / Math.sqrt(this.crowd);
+    const edge = (0.64 + 0.52 * fast + 0.32 * thin) * liquid(e.liquid);
+    this.out.play("shear", now, level * 0.51, edge, side, 5);
+    this.out.play("body", now + 0.003, level * (0.14 + 0.28 * weight), 1.34 - 0.61 * weight, side, 4);
+    if (thin < 0.8) this.out.play("felt", now, level * 0.183 * (1 - thin), pitch(n), side, 3, "ring");
+    if (thin > 0) this.out.play("crystal", now, level * 0.231 * thin, pitch(n - 12), side, 4, "ring");
+    this.out.duck(now);
+  }
+
+  private count(e: EventOf<"pot">, now: number) {
+    this.out.cancel("count", now);
+    const count = Math.min(4, Math.max(1, Math.ceil(Math.log10(e.gain + 1))));
+    for (let i = 0; i < count; i++) {
+      const speed = pitch(-5 + i * 2);
+      this.out.play("pearl", now + 0.062 + i * 0.048, 0.056 - i * 0.006, speed, pan(e.at), 1, "count");
+    }
+  }
+
+  private keep(e: EventOf<"kept">, now: number) {
+    const size = e.peeled ? 1 : unit(Math.log2(1 + e.gain / 40) / 6);
+    this.song.release(now, e.peeled ? 1.14 : 0.79);
+    this.out.cancel("count", now);
+    this.out.cancel("ring", now);
+    this.out.cancel("chord", now);
+    this.out.play("land", now, 0.31 + 0.21 * size, 1, 0, 5, "chord");
+    for (const [i, n] of [-5, 0, 4, 9, 14, 19].entries()) {
+      if (i >= 3 + Math.round(3 * size)) break;
+      const level = (0.193 + 0.046 * size) * 0.85 ** i;
+      this.out.play("felt", now + 0.018 + i * 0.046, level, pitch(n), i % 2 ? 0.35 : -0.35, 4, "chord");
+    }
+    this.out.play("crystal", now + 0.13, 0.116 + size * 0.057, 1, pan(e.at), 4, "chord");
+    if (e.peeled) {
+      for (const [i, n] of [0, 4, 7, 12, 16, 19, 24].entries()) {
+        this.out.play("crystal", now + 0.23 + i * 0.085, 0.158 * 0.9 ** i, pitch(n), 0.6 - i * 0.2, 3, "chord");
+      }
+    }
+  }
+
+  private break(now: number, deep: number, speed: number, side: number) {
+    this.over = true;
+    this.burst = now;
+    this.out.quiet(now);
+    this.song.reset(now, true);
+    this.out.play("snap", now, 0.52, 1.16 - 0.31 * unit(deep / 4), side, 6);
+    this.out.play("honey", now + 0.016, 0.46, speed, side * 0.6, 5);
+    this.out.play("plunge", now + 0.014, 0.47, 1, 0, 6);
+    this.out.play("drip", now + 0.132, 0.18, speed * 1.21, -side, 4);
+  }
+}
