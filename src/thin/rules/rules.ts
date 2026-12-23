@@ -138,8 +138,9 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     held = BURST.seconds;
     events.push({ kind: "dare", level: 0 });
     if (learns()) {
-      // Who has never kept one does not know yet what must not happen. Now they have seen it.
-      [wait, anew] = [AGAIN, true];
+      // Who has never kept one does not know yet what must not happen. Now they have seen it, and what keeping is good for.
+      [wait, anew] = [pot ? AGAIN.lost : AGAIN.empty, true];
+      if (pot) events.push({ kind: "lost", pot, deep, score: 0, at });
       return;
     }
     const skin = Math.min(need, grip * BESIDE.most, Math.max(grip * BESIDE.least, deep));

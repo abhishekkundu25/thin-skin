@@ -47,9 +47,9 @@ export const LESSON = [5, 1.6] as const;
 
 /**
  * Seconds: from a jelly that leaves to the next, for which a peeled one still hangs there to be looked at, and from a burst
- * that costs nothing to the next try.
+ * that costs nothing to the next try, which is later if something was in the pot, because one has to read what that means.
  */
-export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = 1.1;
+export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = { empty: 1.1, lost: 2 } as const;
 
 /** How fast time runs in a burst: nearly not at first, for so many real seconds, and then as slowly as thick honey. */
 export const BURST = { held: 0.14, seconds: 0.3, then: 0.26 } as const;

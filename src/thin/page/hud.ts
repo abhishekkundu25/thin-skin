@@ -47,6 +47,8 @@ export class Hud {
   private keptThin = Infinity;
   private need = 0;
   private hasKept = false;
+  /** The burst at hand costs nothing. */
+  private isFree = false;
   /** Seconds for which something else stands below the score. */
   private golden = 0;
 
@@ -85,6 +87,7 @@ export class Hud {
           break;
         case "goal":
           this.need = event.need;
+          this.isFree = false;
           this.pot.open(this.help.order(event.need), event.times ?? 1);
           this.thinnest = Infinity;
           this.beads.go(event.number);
@@ -106,6 +109,7 @@ export class Hud {
           // Above it, because everything falls and flies to the sides.
           if (this.burst) this.say({ above: "", millimetres: event.deep, below: "into the honey" }, 0.6, "red", this.pixels(this.burst.at), { x: 0, y: -1 });
           this.spill(event.pot);
+          if (this.isFree) this.shout("", `Keep would have saved<br>${number(event.pot)} points`, 320);
           break;
         case "kept":
           this.keep(event);
@@ -121,8 +125,12 @@ export class Hud {
     if (told) this.gold(told);
   }
 
-  /** Somebody who learns the game has burst one, which costs nothing. The name of the game has to be gone before one can read. */
+  /**
+   * Somebody who learns the game has burst one, which costs nothing. If something was in the pot, that is what one learns from it.
+   * The name of the game has to be gone before one can read.
+   */
   forgive(): void {
+    this.isFree = true;
     this.tag.leave();
     this.shout("", "Cut beside the honey,<br>not into it", 320);
   }

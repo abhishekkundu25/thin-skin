@@ -218,10 +218,17 @@ describe("a burst", () => {
   it("costs nothing before somebody has kept their first jelly ever", () => {
     const one = table({ read: () => null, write() {} });
     expect(one.game.learns).toBe(true);
-    one.cut(1);
     one.burst();
     expect(one.all("lost")).toEqual([]);
-    one.step(AGAIN + 0.05);
+    one.step(AGAIN.empty + 0.05);
+    expect(one.commands.at(-1)!.kind).toBe("hang");
+    // What was in the pot is told, so that one learns what keeping is good for.
+    const { pot } = one.cut(1);
+    one.burst(0.41);
+    expect(one.all("lost")).toMatchObject([{ pot, deep: 0.41, score: 0 }]);
+    one.step(AGAIN.lost - 0.1);
+    expect(one.all("run").map(({ phase }) => phase)).toEqual(["ready", "ready", "start"]);
+    one.step(0.15);
     expect(one.commands.at(-1)!.kind).toBe("hang");
     expect(one.last("run")!.phase).toBe("ready");
     one.cut(1);
