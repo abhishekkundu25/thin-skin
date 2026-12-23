@@ -120,12 +120,15 @@ function halt(on: boolean): void {
   page.halt(on);
 }
 
-/** How one begins: down along the right side of what hangs there. How much that leans, and how far from the honey it is at the most, in metres. */
-const SWIPE = { leans: 0.18, far: 0.3 } as const;
+/**
+ * How one begins: down along the right side of what hangs there, from a little above it to a little below. How much that leans,
+ * how far from the honey it is at the most, and how far it goes beyond the jelly, in metres.
+ */
+const SWIPE = { leans: 0.18, far: 0.3, beyond: 0.3 } as const;
 function swipe(): readonly [Spot, Spot] {
-  const { leans, far } = SWIPE, x = Math.cos(leans), y = Math.sin(leans), { honey, jelly } = bench.reach({ x, y }) ?? { honey: 2, jelly: 3 };
-  const off = honey + Math.min(far, 0.5 * (jelly - honey)), long = 0.27 * 2 * Math.min(bench.half.y, 1.35 * bench.half.x), at = (t: number): Spot => ({ x: off * x - t * y, y: off * y + t * x });
-  return [at(long), at(-long)];
+  const { leans, far, beyond } = SWIPE, x = Math.cos(leans), y = Math.sin(leans), reach = (way: Spot) => bench.reach(way) ?? { honey: 2, jelly: 3 }, { honey, jelly } = reach({ x, y });
+  const off = honey + Math.min(far, 0.5 * (jelly - honey)), at = (high: number): Spot => ({ x: off * x + ((off * y - high) * y) / x, y: high });
+  return [at(reach({ x: 0, y: 1 }).jelly + beyond), at(-reach({ x: 0, y: -1 }).jelly - beyond)];
 }
 /** Cuts there, for somebody who cannot swipe, or only taps. */
 async function show(): Promise<void> {

@@ -133,7 +133,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     const room = { width: innerWidth, height: innerHeight }, [a, b] = hooks.swipe().map((at) => pixelsOf(at, half(), room)) as [Point, Point];
     hint.style.setProperty("--long", `${Math.hypot(b.x - a.x, b.y - a.y)}px`);
     light.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
-    hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 42 * zoomOf(innerWidth, innerHeight)}px) translateX(-50%)`;
+    hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 20 * zoomOf(innerWidth, innerHeight)}px) translateX(-50%)`;
   }
 
   hint.addEventListener("animationiteration", aim);
