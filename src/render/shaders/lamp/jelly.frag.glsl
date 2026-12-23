@@ -59,8 +59,8 @@ vec3 tamed(vec3 light) { return light / (1.0 + 1.5 * luminance(light)); }
 // What is seen of the room in a direction, from a place on the far side of the jelly. Jelly that is there is not bent.
 vec3 behindIt(vec3 at, vec3 dir, float blur) {
   vec4 here = textureLod(uScene, vUv, 0.0), bent = textureLod(uScene, clamp(project(at + dir * 2.2), 0.002, 0.998), 0.0);
-  vec3 lights = roomAt(dir, blur);
-  return mix(tamed(mix(0.72 * bent.rgb + 0.42 * lights, lights, bent.a)), here.rgb, here.a);
+  vec3 lights = roomAt(dir, blur), room = tamed(mix(0.72 * bent.rgb + 0.42 * lights, lights, bent.a));
+  return mix(room, here.rgb, here.a);
 }
 
 // The light that comes through so many millimetres of skin: next to nothing at first, and hotter with every halving.
@@ -230,6 +230,8 @@ void main() {
 
     vec3 dye = uAbsorb[medium], cloud = uScatter[medium];
     vec3 beyond = mix(behindIt(far, leaving, 1.0), tamed(0.34 * roomAt(reflect(inward, farNormal), 2.5)), inner);
+    // A part of the light comes straight through, or a face that turns the dark to the eye would look like black glass.
+    beyond = mix(beyond, textureLod(uScene, vUv, 0.0).rgb, 0.36);
     vec3 haze = 0.5 * roomAt(normalize(view + 0.4 * normal), 5.0) + 0.3 * roomAt(vec3(0.0, 1.0, 0.0), 5.0) + glowsAt(point + 0.4 * chord * view);
     vec3 through = exp(-(dye + cloud) * chord);
     light = beyond * through + haze * (1.0 - exp(-cloud * chord));
