@@ -58,6 +58,8 @@ A stroke that begins or ends inside counts when the blade has gone through half 
 
 `tests/bench.test.ts` compares it with brute force, wild or calm: 65 jellies of all moulds and up to three cuts in each, against honey as points half a millimetre apart and the triangles of the face. What is told is never more than 0.02 mm above that, and never more than 0.06 mm below it, which is where the nearest place lies between two of those points. A blade that goes in by 0.005 mm bursts, and one that passes 0.03 mm outside never does. When the same jelly has come to rest its skin differs from what was told by 0.007 mm (50%) and 0.03 mm (95% of 2500 cuts).
 
+`deep` of a burst is how far the plane went into the honey. For 1179 swipes of hands made of code that is within 0.03 mm (50%) and 0.2 mm (95%) of how deep one saw the trail go in, although most of them burst before the blade is through. None of these was told as a shave.
+
 - The cutter used to move a plane by up to 0.45 mm when it could not close the face, and told nobody. Now it says so and the bench chooses the smallest move that helps. Of 3013 cuts 7 needed one, of 0.05 mm at most, and the number that is told has it in it.
 - Where an earlier cut has taken the jelly away, a plane can pass the honey nearer than its face does. What is told is the face.
 - `before` is how much jelly was there, straight out from the same place. It is never less than `skin`, and the same when a cut has taken nothing off the thin place.
@@ -75,6 +77,22 @@ The blade cuts in the plane through the eye and its line. So what counts is the 
 | The same with `Interior` below, which is how it is drawn now | 0.05 / 0.2 | 0.07 / 0.3 |
 
 Over all 13 moulds, whole and after cuts, that is 0.028 mm in the middle of 42900 lines, 0.056 at 95%, 0.086 at 99% and 0.32 at the worst. A pixel is 0.056 mm there.
+
+| 95% / the worst, by mould | Whole | After cuts |
+|---|---|---|
+| dome | 0.05 / 0.10 | 0.06 / 0.27 |
+| cube | 0.05 / 0.07 | 0.07 / 0.21 |
+| pudding | 0.05 / 0.08 | 0.06 / 0.32 |
+| egg | 0.04 / 0.05 | 0.05 / 0.16 |
+| heart | 0.05 / 0.07 | 0.05 / 0.12 |
+| star | 0.04 / 0.06 | 0.05 / 0.14 |
+| wheel | 0.07 / 0.18 | 0.08 / 0.14 |
+| wedge | 0.06 / 0.13 | 0.06 / 0.13 |
+| ring | 0.08 / 0.13 | 0.06 / 0.25 |
+| bear | 0.05 / 0.07 | 0.05 / 0.10 |
+| bunny | 0.05 / 0.07 | 0.05 / 0.09 |
+| duck | 0.06 / 0.09 | 0.06 / 0.09 |
+| octopus | 0.05 / 0.06 | 0.05 / 0.11 |
 
 ### `Interior`, for the picture
 A jelly that wobbles is also bent inside. Whoever goes straight from the place at rest of the near face to that of the far one draws the honey up to 2.5 mm beside its place in the first half second, and again after a cut, which is when a quick hand cuts. The faces do not tell what is between them.
