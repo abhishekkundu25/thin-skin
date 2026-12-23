@@ -8,9 +8,12 @@ const lines = [
 ];
 const bass = [0, -3, 7, 2, 0, 7, -3, 7];
 const ladder = [0, 2, 7, 9, 12, 14, 19, 23, 24];
+const suspension = [-5, -3, 0, 2, 7, 9, 12, 14, 19];
 export const pitch = (n: number) => 2 ** (n / 12);
-export const depth = (mm: number) => Math.max(0, Math.log2(20 / Math.max(0.05, mm)));
-export const note = (mm: number) => ladder[Math.min(ladder.length - 1, Math.round(depth(mm)))];
+const depth = (mm: number) => Math.max(0, Math.log2(20 / Math.max(0.05, mm)));
+const rung = (mm: number) => Math.min(ladder.length - 1, Math.round(depth(mm)));
+export const note = (mm: number) => ladder[rung(mm)];
+export const thinness = (mm: number) => unit(depth(mm) / depth(0.2));
 
 export class Song {
   heat = 0;
@@ -29,10 +32,10 @@ export class Song {
     this.r = random(seed);
   }
 
-  reset(time: number, quiet: boolean) {
+  reset(time: number, quiet: boolean, rest: number) {
     this.quiet = quiet;
     this.heat = 0;
-    this.release(time, 0);
+    this.release(time, rest);
   }
 
   release(now: number, rest: number) {
@@ -47,7 +50,7 @@ export class Song {
 
   // Time comes from the sound device. Skip missed beats instead of catching up in a clump.
   advance(now: number) {
-    const thin = unit(depth(this.skin) / 6.65);
+    const thin = thinness(this.skin);
     const tension = this.quiet ? 0 : 0.63 * thin + 0.37 * this.dare;
     const heat = this.quiet ? 0 : this.heat;
     const ahead = now + 0.068;
@@ -58,7 +61,7 @@ export class Song {
     }
     if (tension > 0.12 && this.bow <= ahead) {
       const at = Math.max(this.bow, now);
-      const speed = pitch(note(this.skin) - 5);
+      const speed = pitch(suspension[rung(this.skin)]);
       this.side *= -1;
       this.out.play("rub", at, 0.042 + 0.111 * tension, speed, this.side * 0.29, 3, "bow");
       // Two overlapping swells. The second comes closer to unison as the skin thins.

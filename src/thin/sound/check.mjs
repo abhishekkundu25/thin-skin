@@ -1,3 +1,4 @@
+import { rate as bankRate } from "./bank";
 import { Mixer, loadPlayer } from "./mix";
 import { Score } from "./score";
 import { script, takes } from "./takes";
@@ -60,7 +61,7 @@ async function probe(mixer) {
     window.registerProcessor = (_, C) => { Processor = C; };
     await import(/* @vite-ignore */ playerUrl);
   }
-  const sampler = new Processor({ processorOptions: { bank: await bank, rate: 32000 } });
+  const sampler = new Processor({ processorOptions: { bank: await bank, rate: bankRate } });
   const port = mixer.player.port;
   const post = port.postMessage.bind(port);
   let pending = [];

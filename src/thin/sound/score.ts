@@ -1,8 +1,9 @@
 import type { GameEvent, LiquidId, Spot } from "../contract";
 import { type Output, unit } from "./mix";
-import { depth, note, pitch, Song } from "./song";
+import { note, pitch, Song, thinness } from "./song";
 
 type EventOf<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
+const breath = 0.446;
 const pan = ({ x }: Spot) => 0.76 * Math.tanh(x / 1.5);
 const pace = (speed: number) => Math.sqrt(unit(speed / 35));
 const liquid = (id: LiquidId | null) => id === "cherry" ? 1.15 : id === "raspberry" ? 1.29 : 1;
@@ -37,7 +38,7 @@ export class Score {
           } else {
             this.over = false;
             this.lastCut = this.lastRecord = this.lastDrop = -Infinity;
-            this.song.reset(now, e.phase === "ready");
+            this.song.reset(now, e.phase === "ready", Math.max(0, this.burst + breath - now));
             this.out.cancel("count", now);
             this.out.cancel("ring", now);
             this.out.cancel("chord", now);
@@ -64,12 +65,14 @@ export class Score {
         case "kept":
           this.keep(e, now);
           break;
-        case "record":
+        case "record": {
           if (now - this.lastRecord < 0.32) break;
           this.lastRecord = now;
-          this.out.play("pearl", now + 0.086, 0.094, pitch(7), -0.23, 2);
-          this.out.play("crystal", now + 0.177, 0.099, pitch(e.what === "skin" ? 14 : 12), 0.24, 3, "ring");
+          const at = Math.max(now, this.burst + breath);
+          this.out.play("pearl", at + 0.086, 0.094, pitch(7), -0.23, 2, "ring");
+          this.out.play("crystal", at + 0.177, 0.099, pitch(e.what === "skin" ? 14 : 12), 0.24, 3, "ring");
           break;
+        }
         case "burst":
           this.break(now, e.deep, liquid(e.liquid), pan(e.at));
           break;
@@ -81,7 +84,7 @@ export class Score {
           break;
       }
     }
-    if (now + 0.068 >= this.burst + 0.446) this.song.advance(Math.max(now, this.burst + 0.446));
+    this.song.advance(now);
   }
 
   private shave(e: EventOf<"shave">, now: number) {
@@ -89,14 +92,14 @@ export class Score {
     const side = pan(e.at);
     const fast = pace(e.speed);
     const weight = Math.sqrt(unit(e.slice / 0.22));
-    const thin = unit(depth(e.skin) / 6.65);
+    const thin = thinness(e.skin);
     const n = note(e.skin);
     this.crowd = 1 + this.crowd * Math.exp((this.lastCut - now) / 0.16);
     this.lastCut = now;
     const level = (0.73 + 0.27 * fast) / Math.sqrt(this.crowd);
-    const edge = (0.64 + 0.52 * fast + 0.32 * thin) * liquid(e.liquid);
+    const edge = (0.53 + 0.61 * fast + 0.4 * thin) * liquid(e.liquid);
     this.out.play("shear", now, level * 0.51, edge, side, 5);
-    this.out.play("body", now + 0.003, level * (0.14 + 0.28 * weight), 1.34 - 0.61 * weight, side, 4);
+    this.out.play("body", now + 0.003, level * (0.14 + 0.28 * weight) * (1 - 0.18 * thin), 1.34 - 0.61 * weight, side, 4);
     if (thin < 0.8) this.out.play("felt", now, level * 0.183 * (1 - thin), pitch(n), side, 3, "ring");
     if (thin > 0) this.out.play("crystal", now, level * 0.231 * thin, pitch(n - 12), side, 4, "ring");
     this.out.duck(now);
@@ -107,7 +110,7 @@ export class Score {
     const count = Math.min(4, Math.max(1, Math.ceil(Math.log10(e.gain + 1))));
     for (let i = 0; i < count; i++) {
       const speed = pitch(-5 + i * 2);
-      this.out.play("pearl", now + 0.062 + i * 0.048, 0.056 - i * 0.006, speed, pan(e.at), 1, "count");
+      this.out.play("pearl", now + 0.062 + i * 0.048, 0.078 - i * 0.008, speed, pan(e.at), 1, "count");
     }
   }
 
@@ -135,10 +138,10 @@ export class Score {
     this.over = true;
     this.burst = now;
     this.out.quiet(now);
-    this.song.reset(now, true);
-    this.out.play("snap", now, 0.52, 1.16 - 0.31 * unit(deep / 4), side, 6);
-    this.out.play("honey", now + 0.016, 0.46, speed, side * 0.6, 5);
-    this.out.play("plunge", now + 0.014, 0.47, 1, 0, 6);
-    this.out.play("drip", now + 0.132, 0.18, speed * 1.21, -side, 4);
+    this.song.reset(now, true, breath);
+    this.out.play("snap", now, 0.44, 1.16 - 0.31 * unit(deep / 4), side, 6);
+    this.out.play("honey", now + 0.016, 0.386, speed, side * 0.6, 5);
+    this.out.play("plunge", now + 0.014, 0.307, 1, 0, 6);
+    this.out.play("drip", now + 0.132, 0.16, speed * 1.21, -side, 4);
   }
 }
