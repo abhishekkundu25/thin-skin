@@ -100,8 +100,8 @@ export type GameEvent =
   | { readonly kind: "splash"; readonly time: number; readonly at: Spot; readonly liquid: LiquidId | null; readonly strength: number }
   /** What was kept has left the picture. */
   | { readonly kind: "gone"; readonly time: number; readonly id: JellyId }
-  /** From the rules. */
-  | { readonly kind: "run"; readonly phase: "ready" | "start" | "over"; readonly score: number; readonly best: number; readonly kept: number }
+  /** From the rules. Set `daily` on ready for the run of the day. */
+  | { readonly kind: "run"; readonly phase: "ready" | "start" | "over"; readonly score: number; readonly best: number; readonly kept: number; readonly daily?: boolean }
   /**
    * A new jelly has a goal, a line around the honey that one sees: a cut that leaves no more than `need` counts, and after
    * one of those the jelly can be kept.
@@ -113,7 +113,8 @@ export type GameEvent =
    * gain, and `times` begins at 1 again. `ring` is how close the jelly is to being peeled, from 0 to 1.
    */
   | { readonly kind: "pot"; readonly pot: number; readonly gain: number; readonly times: number; readonly can: boolean; readonly skin: number; readonly at: Spot; readonly word: string | null; readonly need?: number; readonly ring?: number }
-  | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot }
+  /** `shapeRecord` names the mould only when this keep sets a new record for that shape. */
+  | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot; readonly shapeRecord?: MouldId }
   /** `pot` is what was lost, `deep` by how much, in millimetres. */
   | { readonly kind: "lost"; readonly pot: number; readonly deep: number; readonly score: number; readonly at: Spot }
   | { readonly kind: "record"; readonly what: "score" | "skin" | "pot"; readonly value: number; readonly before: number }
