@@ -74,9 +74,9 @@ Measured in the built game with real pointer events at 60 pictures in a second (
 
 | | Mean | p95 | Worst | Frames over 16.7 ms |
 |---|---|---|---|---|
-| 1280 x 800, double | 1.4 | 3.2 | 12.0 | 0 of 1870 |
-| 390 x 844, triple, touch | 1.2 | 3.0 | 10.9 | 0 of 1595 |
-| The same, slowed 4 times | 2.7 | 4.1 | 18.7 | 5 of 1224 |
+| 1280 x 800, double | 1.8 | 2.9 | 11.0 | 0 of 1522 |
+| 390 x 844, triple, touch | 2.0 | 3.2 | 13.2 | 0 of 1529 |
+| The same, slowed 4 times, some hours earlier | 2.7 | 4.1 | 18.7 | 5 of 1224 |
 
 ## When things go wrong
 As in Jelly Slice: a file that does not come loads the page again twice and then says so, an old browser is told, a lost GPU is waited for, a second of errors offers to start again, a page that nobody touches is drawn 30 times a second after 12 seconds and not at all after two minutes, and `src/sw.js` keeps the built game for when there is no net.
