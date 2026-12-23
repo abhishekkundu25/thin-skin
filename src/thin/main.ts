@@ -1,6 +1,5 @@
 /** Joins bench, rules, picture, page and sound. */
 import { keepFresh } from "../app/version";
-import type { MouldId } from "../core/types";
 import { FILLED, openBench } from "./bench";
 import type { GameEvent, Spot } from "./contract";
 import { createPage } from "./page";
@@ -9,6 +8,7 @@ import { next, openUp } from "./page/loading";
 import { keepStill, Pulse } from "./page/phone";
 import { readSettings, safely, writeSettings } from "./page/settings";
 import { createPicture } from "./picture";
+import { shapeOf } from "./rules/levels";
 import type { Best } from "./rules/records";
 import { createRules, gripOf } from "./rules/rules";
 import { createSound } from "./sound";
@@ -16,8 +16,6 @@ import { createSound } from "./sound";
 const RECORDS = "thin-skin.records";
 /** Remembers which browser loses the GPU over the full jelly, until there is another version of it. */
 const PLAIN = "thin-skin.plain";
-/** The one that every run begins with is made first. */
-const FIRST: MouldId = "dome";
 /** A frame that took longer than this makes the game slower. */
 const LONGEST = 1 / 30;
 /** Milliseconds after which one may play although not everything is prepared yet. */
@@ -27,10 +25,14 @@ const TAP = { time: 350, way: 10 } as const;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const keep = safely(() => localStorage), settings = readSettings(keep, matchMedia("(prefers-reduced-motion: reduce)").matches);
-await next("stage");
-const stand = openBench(canvas, [FIRST, ...FILLED.filter((mould) => mould !== FIRST)], keep.read(PLAIN) === navigator.userAgent), { bench, stage } = stand;
-const picture = createPicture(stage, bench), sound = createSound(), pulse = new Pulse();
 const rules = createRules({ read: () => keep.read(RECORDS), write: (text) => keep.write(RECORDS, text) });
+/** From which all jellies of a run come. The first of them is made first, so the page has to know it before it begins. */
+const dice = (): number => Math.floor(Math.random() * 1e9);
+let seed = dice();
+const first = shapeOf(seed, 1, rules.records.runs);
+await next("stage");
+const stand = openBench(canvas, [first, ...FILLED.filter((mould) => mould !== first)], keep.read(PLAIN) === navigator.userAgent), { bench, stage } = stand;
+const picture = createPicture(stage, bench), sound = createSound(), pulse = new Pulse();
 stand.onStroke = picture.stroke;
 
 /** The records that the run at hand has to beat. */
@@ -49,6 +51,7 @@ const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, set
   onPause: () => halt(true),
   onResume: () => halt(false),
   onPress: () => sound.button(),
+  swipe,
   onSettings(changed) {
     writeSettings(keep, changed);
     apply();
@@ -66,7 +69,8 @@ function apply(): void {
 function begin(showing: "title" | "ready"): void {
   before = rules.records.best;
   grip = gripOf(innerHeight / (2 * bench.half.y), isFinger);
-  rules.start(Math.floor(Math.random() * 1e9), bench.half, grip);
+  if (showing === "ready") seed = dice();
+  rules.start(seed, bench.half, grip);
   page.show(showing);
 }
 
@@ -95,12 +99,16 @@ function halt(on: boolean): void {
   page.halt(on);
 }
 
-/** Along the right side of the first jelly, well away from its honey: how one begins, in metres for a size of 1. */
-const SWIPE = { from: { x: 0.72, y: 0.9 }, to: { x: 1.02, y: -0.75 } } as const;
-let swipe: { readonly from: Spot; readonly to: Spot } = SWIPE;
+/** How one begins: down along the right side of what hangs there. How much that leans, and how far from the honey it is at the most, in metres. */
+const SWIPE = { leans: 0.18, far: 0.3 } as const;
+function swipe(): readonly [Spot, Spot] {
+  const { leans, far } = SWIPE, x = Math.cos(leans), y = Math.sin(leans), { honey, jelly } = bench.reach({ x, y }) ?? { honey: 2, jelly: 3 };
+  const off = honey + Math.min(far, 0.5 * (jelly - honey)), long = 0.27 * 2 * Math.min(bench.half.y, 1.35 * bench.half.x), at = (t: number): Spot => ({ x: off * x - t * y, y: off * y + t * x });
+  return [at(long), at(-long)];
+}
 /** Cuts there, for somebody who cannot swipe, or only taps. */
 async function show(): Promise<void> {
-  const { from, to } = swipe, STEPS = 11;
+  const [from, to] = swipe(), STEPS = 11;
   for (let i = 0; i <= STEPS && flow.scene === "ready"; i++) {
     const at: Spot = { x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS };
     stand.stroke(i ? "move" : "start", at);
@@ -115,12 +123,9 @@ function advance(real: number, gap = real): void {
   for (const command of commands) {
     bench.do(command);
     if (command.kind !== "hang") continue;
-    const { order } = command, { from, to } = SWIPE, sized = ({ x, y }: Spot): Spot => ({ x: x * order.size, y: y * order.size });
     stand.sharpen(true);
     picture.grip = grip;
-    page.hang(order, grip);
-    swipe = { from: sized(from), to: sized(to) };
-    page.point(swipe.from, swipe.to);
+    page.hang(command.order, grip);
   }
   const events: readonly GameEvent[] = [...happened, ...told];
   for (const event of events) {

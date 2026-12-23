@@ -1,5 +1,6 @@
 /** Everything on the page but the jelly. It only listens, and says when somebody presses something. */
 import type { GameEvent, Order, Spot } from "../contract";
+import { newIn } from "../rules/levels";
 import type { Best, Records, Tally } from "../rules/records";
 import { Digits } from "./digits";
 import { add } from "./dom";
@@ -7,15 +8,15 @@ import { Hud } from "./hud";
 import { isCalm, play, setCalm, spring } from "./motion";
 import { Panel } from "./panel";
 import { Photo } from "./photo";
-import { pixelsOf, shapeOf, zoomOf } from "./places";
+import { pixelsOf, shapeOf, zoomOf, type Point } from "./places";
 import type { Settings } from "./settings";
 import { tubeLine } from "./tubes";
-import { Help, inMillimetres, number } from "./words";
+import { begin, Help, inMillimetres, number } from "./words";
 import "./page.css";
 
 /** Change it here, in index.html and in public/manifest.webmanifest. How thick the skin of each word is says what it says. */
 const NAME = [["thin", 0.8, 8], ["skin", 13, 8]] as const;
-/** Seconds after which it is shown how to begin: on the title, and after a run, where one knows. */
+/** Seconds after which it is shown how to begin: on the title or where there is something to say, and after a run, where one knows. */
 const HINTS = { title: 1, again: 3 } as const;
 
 export interface PageHooks {
@@ -26,6 +27,8 @@ export interface PageHooks {
   onResume(): void;
   onSettings(settings: Settings): void;
   onPress(): void;
+  /** Where one can swipe off a slice of what hangs there now, from one place of the bench to another. */
+  swipe(): readonly [Spot, Spot];
 }
 
 /** `title` and `ready` are the same but for what is written there: a jelly hangs, and the first cut begins a run. */
@@ -41,8 +44,6 @@ export interface Page {
   look(real: number): void;
   /** A run is over: what one reads about it. `before` are the records that it had to beat. */
   tell(tally: Tally, before: Best): void;
-  /** Where it is shown how to swipe, from one place of the bench to another. */
-  point(from: Spot, to: Spot): void;
   /** Nothing can be kept yet. */
   refuse(): void;
   /** What hung there burst, and it cost nothing. */
@@ -96,15 +97,18 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     },
   });
 
-  let showing: Showing = "title", waits = Infinity, from: Spot = { x: 0, y: 0 }, to: Spot = { x: 0, y: 0 };
+  let showing: Showing = "title", waits = Infinity;
   const isWaiting = () => showing === "title" || showing === "ready";
 
+  /** The light goes where the jelly is now. While it is out of sight it can go somewhere else. */
   function aim(): void {
-    const room = { width: innerWidth, height: innerHeight }, a = pixelsOf(from, half(), room), b = pixelsOf(to, half(), room);
+    const room = { width: innerWidth, height: innerHeight }, [a, b] = hooks.swipe().map((at) => pixelsOf(at, half(), room)) as [Point, Point];
     hint.style.setProperty("--long", `${Math.hypot(b.x - a.x, b.y - a.y)}px`);
     light.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
     hinted.style.transform = `translate(${room.width / 2}px, ${b.y + 42 * zoomOf(innerWidth, innerHeight)}px) translateX(-50%)`;
   }
+
+  hint.addEventListener("animationiteration", aim);
 
   return {
     get isHalted() {
@@ -124,6 +128,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       if ((waits -= real) > 0) return;
       waits = Infinity;
       if (!isWaiting()) return;
+      aim();
       hint.classList.add("shown");
       // Never more than two sentences at once.
       root.classList.toggle("hinted", hinted.textContent !== "");
@@ -135,10 +140,9 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       button.setAttribute("aria-label", isWaiting() ? "Settings" : "Pause");
       hint.classList.remove("shown");
       root.classList.remove("hinted");
-      const { isNew } = help, isFirst = records.runs === 0;
-      waits = now === "title" || (now === "ready" && isNew) ? HINTS.title : now === "ready" ? HINTS.again : Infinity;
-      // The light alone is enough for who has played.
-      hinted.textContent = isFirst || (isNew && now === "title") ? (hooks.isFinger() ? "Swipe off a slice" : "Press and drag to cut off a slice") : isNew ? "Cut it to play again" : "";
+      const { isNew } = help;
+      hinted.textContent = begin({ isFirst: records.runs === 0, isNew, isTitle: now === "title", isFinger: hooks.isFinger(), coming: newIn(records.runs) });
+      waits = !isWaiting() ? Infinity : now === "title" || hinted.textContent ? HINTS.title : HINTS.again;
       goal.hidden = !isNew;
       if (now === "play") {
         root.classList.remove("told");
@@ -167,10 +171,6 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       photo.show();
       if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
     },
-    point(a, b) {
-      [from, to] = [a, b];
-      aim();
-    },
     refuse: () => hud.refuse(),
     forgive: () => hud.forgive(),
     halt(on) {
@@ -191,7 +191,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
       root.dataset.shape = shapeOf(innerWidth, innerHeight);
       document.documentElement.style.setProperty("--k", String(zoomOf(innerWidth, innerHeight)));
       hud.fit();
-      aim();
+      if (hint.classList.contains("shown")) aim();
     },
   };
 }

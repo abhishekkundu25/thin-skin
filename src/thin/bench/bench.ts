@@ -178,6 +178,14 @@ export class JellyBench implements Bench {
     return jelly && this.blade.aim(jelly);
   }
 
+  /** How far the honey and all of the jelly reach in a direction of the picture at this moment, in metres from its middle. */
+  reach({ x, y }: Spot): { readonly honey: number; readonly jelly: number } | null {
+    const { jelly } = this, now = this.look();
+    if (!jelly || !now) return null;
+    const { position: p } = jelly.piece.surface, honey = now.honey.reduce((far, a, i, all) => (i % 2 ? far : Math.max(far, x * (a + now.x) + y * (all[i + 1]! + now.y))), -Infinity);
+    return { honey, jelly: p.reduce((far, a, i) => (i % 3 ? far : Math.max(far, (x * a + y * p[i + 1]!) * nearness(p[i + 2]!))), -Infinity) };
+  }
+
   step(real: number): readonly GameEvent[] {
     return this.rehearsing ? [] : this.advance(real);
   }

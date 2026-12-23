@@ -2,6 +2,7 @@
  * Everything that the page says about a cut or a run, without a page. Each text says what to do next, or how much was missing,
  * and none only judges. See docs/page.md for the list of all of them.
  */
+import type { MouldId } from "../../core/types.ts";
 import type { Best, Tally } from "../rules/records.ts";
 import { TUNING } from "../rules/tuning.ts";
 
@@ -9,6 +10,16 @@ import { TUNING } from "../rules/tuning.ts";
 export const inMillimetres = (skin: number): string => (skin < 0.995 ? Math.max(0.01, skin).toFixed(2) : skin.toFixed(1));
 
 export const number = (value: number): string => Math.round(value).toLocaleString("en").replaceAll(",", "\u2009");
+
+/** What people call a shape. */
+export const nameOf = (mould: MouldId): string => (mould === "ring" ? "crown" : mould);
+
+/** What to do with the jelly that hangs there before a run, and what comes after it if that is new. Nothing for somebody who knows. */
+export function begin({ isFirst, isNew, isTitle, isFinger, coming }: { readonly isFirst: boolean; readonly isNew: boolean; readonly isTitle: boolean; readonly isFinger: boolean; readonly coming: MouldId | null }): string {
+  if (isFirst || (isTitle && isNew && !coming)) return isFinger ? "Swipe off a slice" : "Press and drag to cut off a slice";
+  if (coming) return `Cut it, then comes the ${nameOf(coming)}`;
+  return isNew ? "Cut it to play again" : "";
+}
 
 /** The number at a thin place: what stands above it, how many millimetres it says, and what stands below. */
 export interface Say {

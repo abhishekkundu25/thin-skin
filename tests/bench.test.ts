@@ -157,6 +157,22 @@ describe("a jelly", () => {
     expect(Math.min(...xs)).toBeLessThan(-0.7);
   });
 
+  test("says how far it and its honey reach, so that one can be shown where to cut", () => {
+    const empty = new JellyBench(nobody);
+    expect(empty.reach({ x: 1, y: 0 })).toBeNull();
+    for (const mould of FILLED) {
+      const bench = hanging({ mould, turn: 0.2, lean: 0.2 });
+      play(bench, 1.5);
+      for (const angle of [0.2, 1.4, 3, 5]) {
+        const { honey, jelly } = bench.reach({ x: Math.cos(angle), y: Math.sin(angle) })!;
+        // There is nothing beyond it, and half way between the two a slice comes off and the honey stays in.
+        expect(kinds(swipe(bench, ...across(bench, angle, jelly + 0.1))), `${mould} ${angle}`).not.toContain("shave");
+        expect(kinds(swipe(bench, ...across(bench, angle, (honey + jelly) / 2))), `${mould} ${angle}`).toContain("shave");
+        play(bench, 1);
+      }
+    }
+  });
+
   test("goes up and away when it is taken, and the next can come at once", () => {
     const bench = hanging();
     bench.do({ kind: "take" });

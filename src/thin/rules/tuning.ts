@@ -22,7 +22,7 @@ export const TUNING = {
   /** The heat of a run rises with every cut, much more with one that was too thick, and with every jelly that is kept. It is full at `full`. */
   heat: { cut: 1, rough: 10, keep: 2, full: 150 },
   /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is a gift: it hangs still, and its first cut counts double. */
-  set: [1, 0.96, 0.92, 0.88, 1.25] as readonly number[],
+  set: [1, 0.94, 1.25] as readonly number[],
   /**
    * Peeled when so much of the honey is under a skin that is hardly there. About seven good cuts do it. Where lines are farther
    * out the same cuts bare less, so it is less by `wide` for each step of the grip. `evenly` makes a ring of it that grows by
@@ -35,6 +35,12 @@ export const TUNING = {
   moving: 0.5,
 };
 export type Tuning = typeof TUNING;
+
+/**
+ * How a jelly moves, see `Order`: at first, when it begins to do more of that, which one has to see at once, and at the most. Only
+ * swinging asks something else of the hand, so that comes first: most pockets look the same from all sides.
+ */
+export const MOVES = { swing: [0, 0.2, 0.7], turn: [0.07, 0.1, 0.2], lean: [0, 0.16, 0.45], beat: [0.22, 0.26, 0.38] } as const;
 
 /** How much farther out the line is on the first jellies that somebody ever sees. On the first one every slice counts. */
 export const LESSON = [5, 1.6] as const;

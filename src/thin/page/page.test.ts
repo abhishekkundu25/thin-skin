@@ -8,7 +8,7 @@ import { Pulse } from "./phone.ts";
 import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
 import type { Tally } from "../rules/records.ts";
-import { Help, inMillimetres, stakes } from "./words.ts";
+import { begin, Help, inMillimetres, stakes } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -89,6 +89,13 @@ test("every text says what to do, in a sentence for who is new, and in a word fo
   expect(says(help.counts(0.3, "thin as silk"))).toBe("0.30 mm thin as silk");
   expect(help.order(4.4)).toBe("Cut inside the line");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer");
+});
+
+test("before a run it is told how to begin, and what comes that is new", () => {
+  const says = (runs: number, isTitle: boolean, coming: "octopus" | "ring" | null = null) => begin({ isFirst: runs === 0, isNew: runs < 3, isTitle, isFinger: true, coming });
+  expect([says(0, true), says(0, false)]).toEqual(["Swipe off a slice", "Swipe off a slice"]);
+  expect([says(1, false, "octopus"), says(3, true, "ring")]).toEqual(["Cut it, then comes the octopus", "Cut it, then comes the crown"]);
+  expect([says(2, false), says(9, false), says(9, true)]).toEqual(["Cut it to play again", "", ""]);
 });
 
 test("twice it is told what the ring is for, once it is half closed, and that is all there is to read then", () => {

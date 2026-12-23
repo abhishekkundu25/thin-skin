@@ -445,8 +445,8 @@ body {
   transition: none;
 }
 [data-shape="wide"] .title {
-  --s: min(0.1vw, 0.15vh);
-  top: 9vh;
+  --s: min(0.1vw, 0.135vh);
+  top: 4.5vh;
 }
 [data-shape="low"] .title {
   --s: min(0.08vw, 0.2vh);
@@ -468,7 +468,7 @@ body {
   transition: opacity 0.2s;
 }
 [data-shape="wide"] .goal {
-  top: calc(9vh + 122 * min(0.1vw, 0.15vh));
+  top: calc(4.5vh + 122 * min(0.1vw, 0.135vh));
 }
 [data-shape="low"] .goal {
   left: var(--left);
@@ -604,6 +604,17 @@ body {
 }
 [data-shape="wide"] .end .total {
   --s: min(0.075vw, 0.115vh);
+}
+/* Beside the jelly, because the next one can be a high one. */
+@media (min-aspect-ratio: 5/4) {
+  [data-shape="wide"] .end {
+    top: 30vh;
+    left: 3vw;
+    right: 70vw;
+  }
+  [data-shape="wide"] .end .total {
+    --s: min(0.055vw, 0.115vh);
+  }
 }
 [data-shape="low"] .end {
   right: 66%;

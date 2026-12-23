@@ -58,7 +58,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   const ringOf = (bare: number) => Math.min(1, bare / (tuning.peeled - tuning.wide * grip)) ** tuning.evenly;
 
   function hang(): void {
-    const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs === 0), id = ++ids;
+    const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs), id = ++ids;
     hanging = { id, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need, ...(level.times > 1 && { times: level.times }) }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });

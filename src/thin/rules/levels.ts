@@ -2,7 +2,7 @@
 import type { MouldId } from "../../core/types.ts";
 import type { LiquidId, Order, Spot } from "../contract.ts";
 import { random, type Random } from "./random.ts";
-import { LESSON, type Tuning } from "./tuning.ts";
+import { LESSON, MOVES, type Tuning } from "./tuning.ts";
 
 export interface Level {
   readonly order: Omit<Order, "id">;
@@ -26,8 +26,10 @@ export function sizeOf(mould: MouldId, half: Spot): number {
   return Math.min(Math.min(FILL.most, FILL.wide * 2 * half.x) / wide, (FILL.high * 2 * Math.min(half.y, 1.35 * half.x)) / high);
 }
 
-/** Shapes that hang there at first, and those that join them later. */
-const PLAIN: readonly MouldId[] = ["cube", "pudding", "heart", "bear", "duck", "star", "egg", "bunny"], LATE: readonly MouldId[] = ["octopus", "wheel", "ring", "wedge"];
+/** Shapes that hang there from the first run on, and those that join them later, one with each run. */
+const PLAIN: readonly MouldId[] = ["dome", "cube", "pudding", "heart", "bear", "duck", "star", "egg", "bunny"], LATE: readonly MouldId[] = ["octopus", "wheel", "ring", "wedge"];
+/** Runs after which any of them can come first. Until then it is the dome, by which one learns. */
+const OPENS = 3;
 /** All of them clear, so that one sees the honey. The first one of a run has no colour at all. */
 const FLAVOURS = ["rose", "mint", "lilac", "sea", "smoke", "glass"];
 
@@ -39,11 +41,23 @@ export function giftAfter(number: number, { set }: Tuning): { readonly toGift: n
   return { toGift: set.length - 1 - ((number - 1) % set.length), gift: GIFTS[Math.floor((number - 1) / set.length) % GIFTS.length]! };
 }
 
-/** The shapes of a run, none twice in a row. */
-function shapeOf(seed: number, number: number): MouldId {
-  if (number === 1) return "dome";
-  const round = Math.floor((number - 2) / PLAIN.length), list = random(seed, 11, round).shuffle(round ? [...PLAIN, ...LATE].filter((_, i, all) => (i + round) % all.length < PLAIN.length) : PLAIN);
-  return list[(number - 2) % PLAIN.length]!;
+/** The shape that is new for somebody who has played so many runs, or null. It comes as the second jelly. */
+export const newIn = (runs: number): MouldId | null => LATE[runs - 1] ?? null;
+
+/** All shapes that somebody knows, in the order in which they come. `round` counts how often all of them were there already. */
+function shapesOf(seed: number, round: number, runs: number): readonly MouldId[] {
+  const list = random(seed, 11, round).shuffle([...PLAIN, ...LATE.slice(0, runs)]), begin: readonly (MouldId | null)[] = [runs < OPENS ? "dome" : null, newIn(runs)];
+  if (round === 0) {
+    // Whoever has to come at a certain place changes places with the one that would have been there.
+    begin.forEach((mould, i) => mould && ([list[list.indexOf(mould)], list[i]] = [list[i]!, mould]));
+  } else if (list[0] === shapesOf(seed, round - 1, runs).at(-1)) list.push(list.shift()!);
+  return list;
+}
+
+/** The shape of the jelly with this number in a run. Each comes once before any comes again, and none twice in a row. */
+export function shapeOf(seed: number, number: number, runs: number): MouldId {
+  const { length } = shapesOf(seed, 0, runs);
+  return shapesOf(seed, Math.floor((number - 1) / length), runs)[(number - 1) % length]!;
 }
 
 /** How far out the line of a new jelly is after so much heat, in millimetres. */
@@ -51,19 +65,19 @@ function lineAt(heat: number, { line: { first, hot, last }, heat: { full } }: Tu
   return heat < full ? first + ((hot - first) * heat) / full : last + (hot - last) * Math.exp((full - heat) / full);
 }
 
-/** The jelly with this number in a run, counted from 1, that has so much heat by now. In the first run of all the line is farther out at first. */
-export function levelOf(number: number, seed: number, half: Spot, grip: number, heat: number, tuning: Tuning, isFirst = false): Level {
+/** The jelly with this number in a run, counted from 1, that has so much heat by now, for somebody who has played so many `runs`. */
+export function levelOf(number: number, seed: number, half: Spot, grip: number, heat: number, tuning: Tuning, runs: number): Level {
   const { set } = tuning, dice: Random = random(seed, 5, number), place = (number - 1) % set.length, round = Math.floor((number - 1) / set.length), isGift = place === set.length - 1;
-  const mould = shapeOf(seed, number);
-  // One new thing in each set: at first only shapes, then faster, then they lean, then they swing.
-  const grows = (from: number) => (isGift ? 0 : Math.min(1, Math.max(0, (round - from + 0.25 * (place + 1)) / 3)));
-  const side = dice.chance(0.5) ? 1 : -1;
+  const mould = shapeOf(seed, number, runs);
+  // One new thing in each set: at first only shapes, then they swing, then turn faster, then lean, and then swing faster.
+  const grows = (from: number, [still, first, most]: readonly [number, number, number]) => (isGift || round < from ? still : first + (most - first) * Math.min(1, (round - from + 0.25 * place) / 3));
+  const side = dice.chance(0.5) ? 1 : -1, { swing, turn, lean, beat } = MOVES;
   return {
     order: {
       mould, flavour: number === 1 || isGift ? "glass" : dice.pick(FLAVOURS), liquid: isGift ? GIFTS[round % GIFTS.length]! : "honey", size: sizeOf(mould, half),
-      turn: side * (0.07 + 0.13 * grows(1)), lean: side * 0.45 * grows(2), swing: 0.7 * grows(3), beat: 0.22 + 0.16 * grows(4),
+      swing: grows(1, swing), turn: side * grows(2, turn), lean: side * grows(3, lean), beat: grows(4, beat),
     },
-    need: grip * lineAt(heat, tuning) * set[place]! * ((isFirst && LESSON[number - 1]) || 1),
+    need: grip * lineAt(heat, tuning) * set[place]! * ((runs === 0 && LESSON[number - 1]) || 1),
     times: isGift ? 2 : 1,
   };
 }

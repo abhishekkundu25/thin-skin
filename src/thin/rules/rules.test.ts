@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Command, GameEvent, Spot } from "../contract.ts";
+import { levelOf, shapeOf } from "./levels.ts";
 import { createRecords, type Keep } from "./records.ts";
 import { createRules, gripOf, type Game } from "./rules.ts";
-import { ADMIRED, AGAIN, BURST, NEXT, TUNING } from "./tuning.ts";
+import { ADMIRED, AGAIN, BURST, MOVES, NEXT, TUNING } from "./tuning.ts";
 
-const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 };
+const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 }, SET = TUNING.set.length;
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 const memory = (runs = 5, score = 1000, skin = 0.5, pot = 600): Keep => {
   let kept = JSON.stringify({ runs, score, skin, pot });
@@ -242,8 +243,8 @@ describe("a run", () => {
       one.step(0.5);
       lines.push(one.last("goal")!.need);
     }
-    for (let i = 5; i < lines.length; i++) expect(lines[i]!).toBeLessThan(lines[i - 5]!);
-    for (let i = 4; i < lines.length; i += 5) expect(lines[i]!).toBeGreaterThan(1.2 * lines[i - 1]!);
+    for (let i = SET; i < lines.length; i++) expect(lines[i]!).toBeLessThan(lines[i - SET]!);
+    for (let i = SET - 1; i < lines.length; i += SET) expect(lines[i]!).toBeGreaterThan(1.2 * lines[i - 1]!);
     expect(lines.at(-1)!).toBeGreaterThan(0.5);
     // Three cuts and a jelly each time.
     expect(one.last("heat")!.level).toBeCloseTo((24 * (3 * TUNING.heat.cut + TUNING.heat.keep)) / TUNING.heat.full);
@@ -251,13 +252,39 @@ describe("a run", () => {
 
   it("gives something special at the end of each set", () => {
     const one = table();
-    for (let i = 0; i < 9; i++) one.cut(0.3), one.keep(), one.step(0.5);
-    const orders = one.commands.flatMap((command) => (command.kind === "hang" ? [command.order] : [])), special = orders.filter((_, i) => i % 5 === 4);
-    expect(special.map(({ liquid }) => liquid)).toEqual(["cherry", "raspberry"]);
-    expect(orders.filter((_, i) => i % 5 !== 4).every(({ liquid }) => liquid === "honey")).toBe(true);
+    for (let i = 0; i < 4 * SET - 1; i++) one.cut(0.3), one.keep(), one.step(0.5);
+    const orders = one.commands.flatMap((command) => (command.kind === "hang" ? [command.order] : [])), isGift = (_: unknown, i: number) => i % SET === SET - 1, special = orders.filter(isGift);
+    expect(special.map(({ liquid }) => liquid)).toEqual(["cherry", "raspberry", "cherry", "raspberry"]);
+    expect(orders.filter((_, i) => !isGift(_, i)).every(({ liquid }) => liquid === "honey")).toBe(true);
     for (const { lean, swing } of special) expect([lean, swing].map(Math.abs)).toEqual([0, 0]);
-    expect(one.all("goal").map(({ times }) => times ?? 1)).toEqual([1, 1, 1, 1, 2, 1, 1, 1, 1, 2]);
+    expect(one.all("goal").map(({ times }) => times ?? 1)).toEqual(orders.map((_, i) => (isGift(_, i) ? 2 : 1)));
     expect(one.cut(0.3).times).toBe(3);
+  });
+
+  it("brings something new in each of the first sets, and at once so much of it that one sees it", () => {
+    const orders = Array.from({ length: 12 * SET }, (_, i) => levelOf(i + 1, 7, HALF, 1, 0, TUNING, 9).order), first = (does: (order: (typeof orders)[number]) => boolean) => orders.findIndex(does);
+    expect(first(({ swing }) => swing >= MOVES.swing[1])).toBe(SET);
+    expect(first(({ turn }) => Math.abs(turn) >= MOVES.turn[1])).toBe(2 * SET);
+    expect(first(({ lean }) => Math.abs(lean) >= MOVES.lean[1])).toBe(3 * SET);
+    expect(first(({ beat }) => beat >= MOVES.beat[1])).toBe(4 * SET);
+    for (const { swing, turn } of orders) expect(swing).toBeLessThanOrEqual(MOVES.swing[2] + 1e-9), expect(Math.abs(turn)).toBeLessThanOrEqual(MOVES.turn[2] + 1e-9);
+  });
+
+  it("begins with the dome until one knows it, and brings one new shape with each of the next runs", () => {
+    const run = (runs: number, seed = 7) => Array.from({ length: 40 }, (_, i) => shapeOf(seed, i + 1, runs)), late = ["octopus", "wheel", "ring", "wedge"];
+    expect(run(0).some((mould) => late.includes(mould))).toBe(false);
+    late.forEach((mould, i) => {
+      for (const seed of [1, 2, 3]) expect(run(i + 1, seed)[1]).toBe(mould);
+      expect(late.filter((one) => run(i + 1).includes(one as never))).toEqual(late.slice(0, i + 1));
+    });
+    for (const runs of [0, 1, 2]) expect(run(runs)[0]).toBe("dome");
+    expect(new Set(Array.from({ length: 60 }, (_, seed) => run(5, seed)[0])).size).toBeGreaterThan(9);
+    // All of them come before one comes again, and none twice in a row.
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const shapes = run(20, seed);
+      expect(new Set(shapes.slice(0, 13)).size).toBe(13);
+      shapes.forEach((mould, i) => expect(mould).not.toBe(shapes[i - 1]));
+    }
   });
 
   it("starts with the first cut, and is the same for the same seed", () => {
@@ -269,9 +296,6 @@ describe("a run", () => {
     for (const run of [one, other]) for (let i = 0; i < 6; i++) run.cut(0.3), run.keep(), run.step(0.5);
     const orders = (run: typeof one) => run.commands.flatMap((command) => (command.kind === "hang" ? [command.order] : []));
     expect(orders(one)).toEqual(orders(other));
-    const moulds = orders(one).map(({ mould }) => mould);
-    expect(moulds[0]).toBe("dome");
-    moulds.forEach((mould, i) => expect(mould).not.toBe(moulds[i - 1]));
   });
 
   it("puts more at stake the more is in the pot, and nothing after it", () => {
