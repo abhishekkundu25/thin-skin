@@ -6,11 +6,11 @@ import type { Keep, Tally } from "./records.ts";
 import { createRules, gripOf } from "./rules.ts";
 import type { Tuning } from "./tuning.ts";
 
-/** Pictures as the bench has them, and how many pixels a metre of it has there. */
+/** Pictures as the bench has them, how many pixels a metre of it has there, and whether one cuts with a finger. */
 export const PICTURES = {
-  computer: { half: { x: 7.18, y: 4.49 }, pixels: 89 },
-  phone: { half: { x: 4.05, y: 8.77 }, pixels: 48 },
-} as const satisfies Record<string, { readonly half: Spot; readonly pixels: number }>;
+  computer: { half: { x: 7.18, y: 4.49 }, pixels: 89, isFinger: false },
+  phone: { half: { x: 4.05, y: 8.77 }, pixels: 48, isFinger: true },
+} as const satisfies Record<string, { readonly half: Spot; readonly pixels: number; readonly isFinger: boolean }>;
 export type Picture = keyof typeof PICTURES;
 
 export interface Report extends Tally {
@@ -33,8 +33,8 @@ const FRAME = 1 / 60;
 export const used: Keep = { read: () => JSON.stringify({ runs: 40, score: 1e9, skin: 0.001, pot: 1e9, last: [] }), write() {} };
 
 export function playRun(player: Player, seed: number, picture: Picture, { tuning, keep = used, longest = 1200 }: { tuning?: Tuning; keep?: Keep; longest?: number } = {}): Report {
-  const { half, pixels } = PICTURES[picture], bench = createFlatBench(half), rules = createRules(keep, tuning);
-  rules.start(seed, half, gripOf(pixels));
+  const { half, pixels, isFinger } = PICTURES[picture], bench = createFlatBench(half), rules = createRules(keep, tuning);
+  rules.start(seed, half, gripOf(pixels, isFinger));
   let heard: readonly GameEvent[] = [], lasts = 0, over = false, number = 0, wasted = 0, cuts = 0, came = 0, bursts = 0, cleanStart = false;
   const skins: number[] = [], jellies: Report["jellies"][number][] = [];
   while (!over && lasts < longest) {

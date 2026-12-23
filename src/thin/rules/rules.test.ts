@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import type { Command, GameEvent, Spot } from "../contract.ts";
+import { createRecords, type Keep } from "./records.ts";
+import { createRules, gripOf, type Game } from "./rules.ts";
+import { AGAIN, NEXT, TUNING } from "./tuning.ts";
+
+const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 };
+type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
+const memory = (runs = 5, score = 1000, skin = 0.5, pot = 600): Keep => {
+  let kept = JSON.stringify({ runs, score, skin, pot, last: [] });
+  return { read: () => kept, write: (text) => void (kept = text) };
+};
+
+/** A bench on which the test decides what every cut does. */
+function table(keep: Keep | undefined = memory(), game: Game = createRules(keep)) {
+  let heard: GameEvent[] = [], id = 0, stroke = 0;
+  const events: GameEvent[] = [], commands: Command[] = [];
+  const step = (seconds = FRAME) => {
+    for (let t = 0; t < seconds; t += FRAME) {
+      const out = game.step(FRAME, heard);
+      heard = [];
+      events.push(...out.events);
+      commands.push(...out.commands);
+      for (const command of out.commands) if (command.kind === "hang") id = command.order.id;
+    }
+  };
+  const all = <K extends GameEvent["kind"]>(kind: K) => events.filter((event): event is Of<K> => event.kind === kind), last = <K extends GameEvent["kind"]>(kind: K) => all(kind).at(-1);
+  const self = {
+    game, events, commands, step, all, last,
+    /** Leaves so much skin, and there were `before` millimetres. Returns the pot after it. */
+    cut(skin: number, { before = 1e9, bare = 0, wobble = 0, of = id } = {}) {
+      heard.push({ kind: "shave", time: 0, id: of, stroke: ++stroke, at, from: at, to: at, speed: 9, slice: 0.05, left: 0.9, skin, before, thinnest: skin, bare, liquid: "honey", flavour: "glass", wobble });
+      step();
+      return last("pot")!;
+    },
+    burst(deep = 0.4) {
+      heard.push({ kind: "burst", time: 0, id, at, from: at, to: at, speed: 9, deep, thinnest: 1, liquid: "honey", flavour: "glass" });
+      step();
+    },
+    keep() {
+      game.keep();
+      step();
+    },
+  };
+  game.start(7, HALF);
+  step();
+  return self;
+}
+const need = (one: ReturnType<typeof table>) => one.last("pot")?.need ?? one.last("goal")!.need;
+
+describe("a cut", () => {
+  it("pays twice as much when it leaves half as much, and more the more of them there were", () => {
+    const pays = (skin: number) => table().cut(skin).gain;
+    expect(pays(1) / pays(2)).toBeGreaterThan(1.85);
+    expect(pays(1) / pays(2)).toBeLessThan(2);
+    const one = table(), first = one.cut(2).gain, second = one.cut(2).gain, third = one.cut(2).gain;
+    expect(second).toBeCloseTo(2 * first, -1);
+    expect(third).toBeCloseTo(3 * first, -1);
+    expect(one.last("pot")!.pot).toBe(first + second + third);
+  });
+
+  it("pays only for how much thinner it got where it was thin already", () => {
+    const fresh = table().cut(1).gain, again = table().cut(1, { before: 1.2 }).gain;
+    expect(again).toBeLessThan(0.25 * fresh);
+    expect(again).toBeGreaterThan(0);
+  });
+
+  it("counts only inside of the line, which every cut brings nearer", () => {
+    const one = table(), line = need(one);
+    expect(one.cut(0.9 * line)).toMatchObject({ can: true, times: 2, need: line * TUNING.closer });
+    const { gain, times, pot } = one.cut(0.95 * line);
+    expect(gain).toBe(0);
+    expect(times).toBe(1);
+    expect(pot).toBe(one.all("pot")[0]!.pot);
+    // Too thick a cut brings it nearer twice.
+    expect(need(one)).toBeCloseTo(line * TUNING.closer ** 3);
+  });
+
+  it("says a name when it is hardly there any more", () => {
+    expect([1.2, 0.7, 0.3, 0.15, 0.02].map((skin) => table().cut(skin).word)).toEqual([null, "Petal", "Silk", "Breath", "Ghost"]);
+  });
+
+  it("of a jelly that is gone already means nothing", () => {
+    const one = table(), pots = one.all("pot").length;
+    one.cut(1, { of: 999 });
+    expect(one.all("pot")).toHaveLength(pots);
+  });
+});
+
+describe("keeping", () => {
+  it("needs a cut that counted, and brings the next jelly at once", () => {
+    const one = table(), line = need(one);
+    one.keep();
+    one.cut(1.2 * line);
+    one.keep();
+    expect(one.all("kept")).toEqual([]);
+    const { pot } = one.cut(0.3 * line);
+    one.keep();
+    expect(one.last("kept")).toMatchObject({ gain: pot, score: pot, peeled: false });
+    expect(one.commands.at(-1)).toEqual({ kind: "take" });
+    one.step(NEXT + 0.05);
+    expect(one.commands.at(-1)!.kind).toBe("hang");
+    expect(one.last("goal")!.number).toBe(2);
+    // The pot begins at nothing again.
+    expect(one.cut(0.5 * need(one)).times).toBe(2);
+  });
+
+  it("happens by itself when the jelly is peeled, and pays more", () => {
+    const one = table(), { pot } = one.cut(1);
+    const { gain } = one.cut(0.5, { bare: 0.9 });
+    expect(one.last("kept")).toMatchObject({ peeled: true, gain: Math.round((pot + gain) * TUNING.prize) });
+  });
+});
+
+describe("a burst", () => {
+  it("costs the pot and ends the run, but not what was kept", () => {
+    const one = table();
+    one.cut(1);
+    one.keep();
+    const { score } = one.last("kept")!;
+    one.step(1);
+    const { pot } = one.cut(0.5);
+    one.burst(0.37);
+    expect(one.last("lost")).toMatchObject({ pot, deep: 0.37, score });
+    expect(one.last("run")).toMatchObject({ phase: "over", score, kept: 1 });
+    expect(one.game.tally).toMatchObject({ score, lost: pot, deep: 0.37, cuts: 2, kept: 1 });
+    // Nothing comes after that until somebody starts again.
+    const { length } = one.commands;
+    one.step(5);
+    one.keep();
+    expect(one.commands).toHaveLength(length);
+    one.game.start(8, HALF);
+    one.step();
+    expect(one.last("run")).toMatchObject({ phase: "ready", score: 0 });
+    expect(one.last("goal")!.number).toBe(1);
+  });
+
+  it("costs nothing before somebody has kept their first jelly ever", () => {
+    const one = table({ read: () => null, write() {} });
+    expect(one.game.learns).toBe(true);
+    one.cut(1);
+    one.burst();
+    expect(one.all("lost")).toEqual([]);
+    one.step(AGAIN + 0.05);
+    expect(one.commands.at(-1)!.kind).toBe("hang");
+    expect(one.last("run")!.phase).toBe("ready");
+    one.cut(1);
+    one.keep();
+    expect(one.game.learns).toBe(false);
+    one.step(1);
+    one.burst();
+    expect(one.last("run")!.phase).toBe("over");
+    expect(one.game.records.runs).toBe(1);
+  });
+});
+
+describe("a run", () => {
+  it("gets harder with every cut and every jelly, and a set ends with one to breathe", () => {
+    const one = table(), lines = [need(one)];
+    for (let i = 0; i < 24; i++) {
+      for (let k = 0; k < 3; k++) one.cut(0.2);
+      one.keep();
+      one.step(0.5);
+      lines.push(one.last("goal")!.need);
+    }
+    for (let i = 5; i < lines.length; i++) expect(lines[i]!).toBeLessThan(lines[i - 5]!);
+    for (let i = 4; i < lines.length; i += 5) expect(lines[i]!).toBeGreaterThan(1.2 * lines[i - 1]!);
+    expect(lines.at(-1)!).toBeGreaterThan(0.5);
+    expect(one.last("heat")!.level).toBeGreaterThan(0.8);
+  });
+
+  it("starts with the first cut, and is the same for the same seed", () => {
+    const one = table(), other = table();
+    expect(one.all("run").map(({ phase }) => phase)).toEqual(["ready"]);
+    one.cut(1);
+    one.cut(1);
+    expect(one.all("run").map(({ phase }) => phase)).toEqual(["ready", "start"]);
+    for (const run of [one, other]) for (let i = 0; i < 6; i++) run.cut(0.3), run.keep(), run.step(0.5);
+    const orders = (run: typeof one) => run.commands.flatMap((command) => (command.kind === "hang" ? [command.order] : []));
+    expect(orders(one)).toEqual(orders(other));
+    const moulds = orders(one).map(({ mould }) => mould);
+    expect(moulds[0]).toBe("dome");
+    moulds.forEach((mould, i) => expect(mould).not.toBe(moulds[i - 1]));
+  });
+
+  it("puts more at stake the more is in the pot, and nothing after it", () => {
+    const one = table(), stakes: number[] = [];
+    for (let i = 0; i < 6; i++) one.cut(2 * 0.7 ** i), stakes.push(one.last("dare")!.level);
+    stakes.forEach((stake, i) => expect(stake).toBeGreaterThan(stakes[i - 1] ?? 0));
+    expect(stakes.at(-1)!).toBeLessThanOrEqual(1);
+    one.keep();
+    expect(one.last("dare")!.level).toBe(0);
+  });
+});
+
+describe("records", () => {
+  it("tell of each once in a run, and of the skin only when it was kept", () => {
+    const one = table(memory(5, 100, 0.5, 80));
+    one.cut(0.2);
+    expect(one.all("record")).toEqual([]);
+    one.keep();
+    expect(one.all("record").map(({ what, before }) => [what, before])).toEqual([["score", 100], ["skin", 0.5], ["pot", 80]]);
+    one.step(1);
+    one.cut(0.1);
+    one.keep();
+    expect(one.all("record").map(({ what }) => what)).toEqual(["score", "skin", "pot", "skin"]);
+    one.step(1);
+    one.burst();
+    expect(one.game.records.best).toMatchObject({ skin: 0.1, score: one.game.tally.score });
+  });
+
+  it("survive whatever is in the storage", () => {
+    for (const text of ["", "null", "7", "[]", "{", '{"score":"x","skin":-1,"pot":1e999,"last":7}']) {
+      expect(createRecords({ read: () => text, write() {} }).best).toEqual({ score: 0, skin: null, pot: 0 });
+    }
+  });
+});
+
+it("a line is farther out for a finger and on a small picture", () => {
+  expect(gripOf(89, false)).toBe(1);
+  expect(gripOf(48, true)).toBeGreaterThan(2.5);
+  expect(gripOf(160, false)).toBeLessThan(0.7);
+});

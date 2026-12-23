@@ -98,21 +98,22 @@ export function createFlatBench(half: Spot): FlatBench {
     return { normal: [wide * cos - nz * sin, ny * up - nx * aside, wide * sin + nz * cos], far: -(nx * x + ny * y - nz * EYE) / size };
   }
 
+  /** All points of a list in the picture, or only those that are still there. */
+  function seen(list: Float32Array, { cos, sin, up, aside, size, x: ox, y: oy }: Pose, stays?: Uint8Array): Float32Array {
+    const out = new Float32Array((2 * list.length) / 3);
+    let n = 0;
+    for (let i = 0; i < list.length; i += 3) {
+      if (stays && !stays[i / 3]) continue;
+      const x = list[i]!, y = list[i + 1]!, z = list[i + 2]!, wide = x * cos + z * sin, deep = EYE / (EYE - size * (z * cos - x * sin));
+      out[n++] = (ox + size * (wide * up - y * aside)) * deep;
+      out[n++] = (oy + size * (wide * aside + y * up)) * deep;
+    }
+    return out.subarray(0, n);
+  }
+  const jellyOf = (one: Held, ahead = 0) => seen(one.solid.inside, pose(one, ahead), one.stays);
+
   function look(ahead = 0): View | null {
-    if (!held) return null;
-    const see = seer(pose(held, ahead)), { solid: { honey, inside }, stays } = held;
-    const seen = (list: Float32Array, isThere: (i: number) => boolean) => {
-      const out = new Float32Array((2 * list.length) / 3);
-      let n = 0;
-      for (let i = 0; i < list.length; i += 3) {
-        if (!isThere(i / 3)) continue;
-        const { x, y } = see(list[i]!, list[i + 1]!, list[i + 2]!);
-        out[n++] = x;
-        out[n++] = y;
-      }
-      return out.subarray(0, n);
-    };
-    return { honey: seen(honey, () => true), jelly: seen(inside, (i) => stays[i] === 1) };
+    return held && { honey: seen(held.solid.honey, pose(held, ahead)), jelly: jellyOf(held, ahead) };
   }
 
   function isOver(jelly: Float32Array, { x, y }: Spot, near: number): boolean {
@@ -177,9 +178,9 @@ export function createFlatBench(half: Spot): FlatBench {
   function follow(from: Spot, to: Spot, dt: number): void {
     if (!held || held.burst || held.age < COMES) return;
     const long = Math.hypot(to.x - from.x, to.y - from.y), steps = Math.max(1, Math.ceil(long / STEP)), near = NEAR * held.order.size;
-    let view = look();
+    let jelly = jellyOf(held);
     for (let i = 1; i <= steps; i++) {
-      const at = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, over = isOver(view!.jelly, at, near), when = clock + (dt * i) / steps;
+      const at = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, over = isOver(jelly, at, near), when = clock + (dt * i) / steps;
       if (over && !since) since = { ...at, at: when };
       else if (!over && since) {
         const way = Math.hypot(at.x - since.x, at.y - since.y), begin = since;
@@ -187,7 +188,7 @@ export function createFlatBench(half: Spot): FlatBench {
         if (way < 2 * STEP) continue;
         cut(held, { x: begin.x, y: begin.y }, at, way / Math.max(1e-3, when - begin.at));
         if (held.burst) return;
-        view = look();
+        jelly = jellyOf(held);
       }
     }
   }
@@ -197,7 +198,7 @@ export function createFlatBench(half: Spot): FlatBench {
     if (!held || held.burst || !since) return;
     const dx = at.x - since.x, dy = at.y - since.y, long = Math.hypot(dx, dy), near = NEAR * held.order.size;
     if (long < 2 * STEP) return;
-    const { jelly } = look()!, begin = since;
+    const jelly = jellyOf(held), begin = since;
     let end = 0;
     for (let i = 0; i < jelly.length; i += 2) {
       const x = jelly[i]! - begin.x, y = jelly[i + 1]! - begin.y;
@@ -264,7 +265,7 @@ export function createFlatBench(half: Spot): FlatBench {
       moves.push({ phase, at });
     },
     touches(at) {
-      return held !== null && !held.burst && isOver(look()!.jelly, at, 1.5 * NEAR * held.order.size);
+      return held !== null && !held.burst && isOver(jellyOf(held), at, 1.5 * NEAR * held.order.size);
     },
     step(real) {
       const before = pace, came = held?.age ?? 0;

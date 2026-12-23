@@ -8,8 +8,6 @@ export interface Level {
   readonly order: Omit<Order, "id">;
   /** The line, in millimetres. */
   readonly need: number;
-  /** 0 to 1. */
-  readonly heat: number;
 }
 
 /** How large each is, so that all of them fill the picture alike: around the vertical, and from top to bottom. */
@@ -35,9 +33,15 @@ function shapeOf(seed: number, number: number): MouldId {
   return list[(number - 2) % PLAIN.length]!;
 }
 
-export function levelOf(number: number, seed: number, half: Spot, grip: number, { need, set }: Tuning): Level {
-  const dice: Random = random(seed, 5, number), place = (number - 1) % set.length, round = Math.floor((number - 1) / set.length), calm = place === set.length - 1;
-  const mould = shapeOf(seed, number), line = need.last + (need.first - need.last) * Math.exp(-(number - 1) / need.over);
+/** How far out the line of a new jelly is after so much heat, in millimetres. */
+function lineAt(heat: number, { line: { first, hot, last }, heat: { full } }: Tuning): number {
+  return heat < full ? first + ((hot - first) * heat) / full : last + (hot - last) * Math.exp((full - heat) / full);
+}
+
+/** The jelly with this number in a run, counted from 1, that has so much heat by now. */
+export function levelOf(number: number, seed: number, half: Spot, grip: number, heat: number, tuning: Tuning): Level {
+  const { set } = tuning, dice: Random = random(seed, 5, number), place = (number - 1) % set.length, round = Math.floor((number - 1) / set.length), calm = place === set.length - 1;
+  const mould = shapeOf(seed, number);
   // One new thing in each set: at first only shapes, then faster, then they lean, then they swing.
   const grows = (from: number) => (calm ? 0 : Math.min(1, Math.max(0, (round - from + 0.25 * (place + 1)) / 3)));
   const side = dice.chance(0.5) ? 1 : -1;
@@ -46,7 +50,6 @@ export function levelOf(number: number, seed: number, half: Spot, grip: number, 
       mould, flavour: dice.pick(FLAVOURS), liquid: "honey", size: sizeOf(mould, half),
       turn: side * (0.07 + 0.13 * grows(1)), lean: side * 0.45 * grows(2), swing: 0.7 * grows(3), beat: 0.22 + 0.16 * grows(4),
     },
-    need: grip * line * set[place]!,
-    heat: 1 - Math.exp(-(number - 1) / 12),
+    need: grip * lineAt(heat, tuning) * set[place]!,
   };
 }

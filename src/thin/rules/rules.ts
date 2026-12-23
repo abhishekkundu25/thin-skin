@@ -15,8 +15,8 @@ export interface Game extends Rules {
   readonly learns: boolean;
 }
 
-/** From how many pixels a metre of the bench is wide. A line that nobody can hit is no fun, and a finger is no finer on a small picture. */
-export const gripOf = (pixels: number): number => Math.min(GRIP.most, Math.max(1, GRIP.metre / pixels));
+/** From how many pixels a metre of the bench is wide, and whether it is a finger that cuts. */
+export const gripOf = (pixels: number, isFinger: boolean): number => Math.min(GRIP.most, Math.max(GRIP.least, (GRIP.metre / pixels) * (isFinger ? GRIP.finger : 1)));
 
 /** The jelly that hangs there. */
 interface Hanging {
@@ -37,24 +37,25 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   let phase: "off" | "ready" | "run" | "over" = "off", hanging: Hanging | null = null;
   /** Seconds until the next jelly comes, and whether the run begins anew with it. */
   let wait = Infinity, anew = false;
-  let before: Best = records.best, told = new Set<keyof Best>();
-  let tally = empty();
+  /** What is to be beaten in this run. */
+  let bar: Best = records.best;
+  let tally = empty(), heat = 0;
   let commands: Command[] = [], events: GameEvent[] = [];
 
-  const worth = (skin: number) => (tuning.worth * grip) / Math.max(skin, tuning.thinnest);
+  const worth = (skin: number) => (tuning.worth * grip) / (skin + tuning.least * grip);
   const learns = () => records.runs === 0 && tally.kept === 0;
 
   function hang(): void {
-    const level = levelOf(++number, seed, half, grip, tuning), id = ++ids;
+    const level = levelOf(++number, seed, half, grip, heat, tuning), id = ++ids;
     hanging = { id, need: level.need, pot: 0, times: 1, skin: null, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
-    events.push({ kind: "goal", id, number, need: level.need }, { kind: "heat", level: level.heat }, { kind: "dare", level: 0 });
+    events.push({ kind: "goal", id, number, need: level.need }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
     wait = Infinity;
   }
 
   function ready(): void {
     phase = "ready";
-    number = 0;
+    number = heat = 0;
     tally = empty();
     events.push({ kind: "run", phase, score: 0, best: records.best.score, kept: 0 });
     hang();
@@ -73,7 +74,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       phase = "run";
       events.push({ kind: "run", phase: "start", score: 0, best: records.best.score, kept: 0 });
     }
-    const { skin, at, wobble } = event, counts = skin <= hanging.need;
+    const { skin, at, wobble } = event, counts = skin <= hanging.need, times = counts ? 1 : 2;
     let gain = 0;
     if (counts) {
       // What was thin already pays only for how much thinner it got.
@@ -81,14 +82,15 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       hanging.pot += gain;
       hanging.times++;
       hanging.skin = Math.min(hanging.skin ?? Infinity, skin);
-    }
+    } else hanging.times = Math.max(1, hanging.times - 1);
     hanging.at = at;
-    hanging.need *= tuning.closer;
+    hanging.need *= tuning.closer ** times;
+    heat += times * tuning.heat.cut;
     tally = { ...tally, cuts: tally.cuts + 1 };
     const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null;
     events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need });
     events.push({ kind: "dare", level: stake(hanging) });
-    if (event.bare >= tuning.peeled && hanging.pot > 0) keepIt(true);
+    if (event.bare >= tuning.peeled - tuning.wide * grip && hanging.pot > 0) keepIt(true);
   }
 
   function keepIt(peeled: boolean): void {
@@ -98,18 +100,20 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     events.push({ kind: "kept", gain, score: tally.score, thinnest: skin, peeled, at }, { kind: "dare", level: 0 });
     // In the first run all of them would be broken all the time.
     if (records.runs > 0) {
-      const tell = (what: keyof Best, value: number, was: number | null, isBetter: boolean) => {
-        if (!isBetter || (what === "score" && told.has(what))) return;
-        told.add(what);
-        events.push({ kind: "record", what, value, before: was ?? 0 });
-      };
-      tell("score", tally.score, before.score, tally.score > before.score);
-      tell("skin", skin, before.skin, skin < Math.min(before.skin ?? Infinity, ...(told.has("skin") ? [tally.skin!] : [])) || (!told.has("skin") && skin < (before.skin ?? Infinity)));
-      tell("pot", gain, before.pot, gain > before.pot && !told.has("pot"));
+      if (tally.score > bar.score) record("score", tally.score);
+      if (skin < (bar.skin ?? Infinity)) record("skin", skin);
+      if (gain > bar.pot) record("pot", gain);
     }
     commands.push({ kind: "take" });
     hanging = null;
+    heat += tuning.heat.keep;
     wait = NEXT;
+  }
+
+  /** Only the skin can be beaten again and again in one run. The others would be, with every jelly from then on. */
+  function record(what: keyof Best, value: number): void {
+    events.push({ kind: "record", what, value, before: bar[what] ?? 0 });
+    bar = { ...bar, [what]: what === "skin" ? value : Infinity };
   }
 
   function burst(event: Of<"burst">): void {
@@ -138,7 +142,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       return learns();
     },
     start(newSeed, size, newGrip = 1) {
-      [seed, half, grip, before, told, wants, anew] = [newSeed, size, newGrip, records.best, new Set(), false, false];
+      [seed, half, grip, bar, wants, anew] = [newSeed, size, newGrip, records.best, false, false];
       [commands, events] = [[{ kind: "time", pace: 1, over: 0 }], []];
       ready();
     },

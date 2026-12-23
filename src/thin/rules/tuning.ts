@@ -1,21 +1,30 @@
 /** Every number of the rules. docs/rules.md says why they are so, and `node src/thin/rules/tune.ts` what they do. */
 
-/** Millimetres are easy to hit where the picture is large. On a phone lines are farther out by this much, and pay as much more. */
-export const GRIP = { most: 1.85, metre: 89 } as const;
+/**
+ * What a millimetre is for a hand depends on how large the picture is, and a finger is not as fine as a mouse. So lines are
+ * farther out where they are harder to hit, and pay as much more: by one for a mouse and so many pixels in a metre of the
+ * bench, and by `finger` more for a finger.
+ */
+export const GRIP = { metre: 89, finger: 1.45, least: 0.6, most: 3 } as const;
 
 export const TUNING = {
-  /** Points for a skin of one millimetre. They double when the skin halves, down to the thinnest that pays more. */
-  worth: 50, thinnest: 0.05,
-  /** Every cut brings the line nearer to the honey: to this part of what it was. */
-  closer: 0.8,
-  /** The line of a new jelly in millimetres: of the first, where it goes to, and after how many it has gone two thirds of the way. */
-  need: { first: 5, last: 1, over: 9 },
-  /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. */
+  /** Points for a skin of one millimetre. They double when the skin halves, until it is hardly more than `least`. */
+  worth: 50, least: 0.08,
+  /** Every cut brings the line nearer to the honey: to this part of what it was. One that was too thick does so twice. */
+  closer: 0.75,
+  /** The line of a new jelly in millimetres: of the first, and where it has come to at full heat. After that it hardly moves. */
+  line: { first: 4.4, hot: 1, last: 0.7 },
+  /** The heat of a run rises with every cut, twice with one that was too thick, and with every jelly that is kept. It is full at `full`. */
+  heat: { cut: 1, keep: 2, full: 130 },
+  /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is there to breathe. */
   set: [1, 0.96, 0.92, 0.88, 1.25] as readonly number[],
-  /** Peeled when so much of the honey is under a skin that is hardly there. */
-  peeled: 0.6,
+  /**
+   * Peeled when so much of the honey is under a skin that is hardly there. About ten good cuts do it. Where lines are farther
+   * out the same cuts bare less, so it is less by `wide` for each step of the grip.
+   */
+  peeled: 0.75, wide: 0.13,
   /** What a peeled jelly pays: so many times its pot. */
-  prize: 2,
+  prize: 1.5,
   /** A cut into a jelly that still moves pays so much more. */
   moving: 0.5,
 };

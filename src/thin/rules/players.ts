@@ -23,18 +23,18 @@ export const HANDS = {
     good: { off: 2.2, haste: 5.3, speed: 800, look: 0.75 },
   },
   thumb: {
-    beginner: { off: 11, haste: 11.8, speed: 900, look: 1.5 },
-    average: { off: 8, haste: 9.6, speed: 700, look: 1.05 },
-    good: { off: 5.2, haste: 8, speed: 600, look: 0.75 },
+    beginner: { off: 10, haste: 11.8, speed: 900, look: 1.5 },
+    average: { off: 6.5, haste: 9.6, speed: 700, look: 1.05 },
+    good: { off: 4.3, haste: 8, speed: 600, look: 0.75 },
   },
 } as const satisfies Record<string, Record<string, Hand>>;
 export type Skill = keyof (typeof HANDS)["mouse"];
 
 export interface Nerve {
-  /** How near to the honey it aims: so many times what the hand is off by. */
-  readonly near: number;
-  /** But never farther out than this part of the line that counts. */
+  /** Where between the honey and the line it aims: 0 is on the honey, and 1 is the smallest cut that counts. */
   readonly inside: number;
+  /** But not farther from the honey than so many times what the hand is off by, as it feels safe there. */
+  readonly safe: number;
   /** Keeps a jelly after so many cuts that counted. */
   readonly cuts: number;
   /** Keeps it before that when the line is nearer than so many times what the hand is off by. */
@@ -45,15 +45,15 @@ export interface Nerve {
   readonly creeps?: number;
 }
 
+const DARING: Nerve = { inside: 0.6, safe: 3, cuts: 4, tight: 0 };
 export const NERVES = {
   /** Keeps as soon as it may. */
-  early: { near: 2, inside: 0.75, cuts: 1, tight: 0 },
-  /** Dares while the hand is good for it. */
-  daring: { near: 2, inside: 0.75, cuts: Infinity, tight: 2.6 },
-  late: { near: 1.6, inside: 0.75, cuts: Infinity, tight: 1.4 },
-  never: { near: 2, inside: 0.75, cuts: Infinity, tight: 0 },
-  /** Always the smallest cut that counts. */
-  smallest: { near: 99, inside: 0.92, cuts: Infinity, tight: 2.6 },
+  early: { ...DARING, cuts: 1 },
+  daring: DARING,
+  late: { ...DARING, cuts: 7 },
+  never: { ...DARING, cuts: Infinity },
+  /** Always the smallest cut that counts, as long as the line is not too near. */
+  smallest: { ...DARING, inside: 0.93, safe: Infinity, cuts: Infinity, tight: 2.5 },
 } as const satisfies Record<string, Nerve>;
 
 export interface Player {
@@ -76,7 +76,8 @@ function reach(points: Float32Array, angle: number): number {
   return far;
 }
 
-const SIDES = 20;
+/** Directions that are looked at, and the least that is worth a cut, in millimetres. */
+const SIDES = 20, SLICE = 0.8;
 
 /** `pixels` is how many of them a metre of the bench has. */
 export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Random): Player {
@@ -89,12 +90,13 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
   const speedFor = () => hand.speed * Math.min(1, Math.max(0.4, (need / (4 * wrong(hand.speed))) ** 0.7));
 
   function choose(bench: FlatBench, aim: number, ahead: number): Line | null {
-    const view = bench.look(ahead), turn = dice.between(0, 1), all: (Line & { room: number })[] = [];
+    const view = bench.look(ahead), turn = dice.next(), all: (Line & { room: number })[] = [];
     if (!view) return null;
     for (let i = 0; i < SIDES; i++) {
       const angle = nerve.side ?? (2 * Math.PI * (i + turn)) / SIDES, honey = reach(view.honey, angle), room = MM * (reach(view.jelly, angle) - honey);
-      const far = nerve.creeps ? Math.max(aim, room - nerve.creeps) : aim;
-      if (room > far + (nerve.creeps ? 0.3 * nerve.creeps : 0.8)) all.push({ angle, far: honey + far / MM, room });
+      // Where the line is outside of the jelly any slice counts, and then it is a small one.
+      const far = nerve.creeps ? Math.max(aim, room - nerve.creeps) : cuts ? aim : Math.min(aim, room - SLICE);
+      if (room >= far + (nerve.creeps ? 0.3 * nerve.creeps : SLICE) && far > 0) all.push({ angle, far: honey + far / MM, room });
       if (nerve.side !== undefined) break;
     }
     // One goes where most of the jelly is, more or less.
@@ -102,14 +104,15 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
   }
 
   function plan(bench: FlatBench): void {
-    const speed = speedFor(), off = wrong(speed), aim = Math.min(nerve.near * off, nerve.inside * need), { size } = bench.hanging!.order;
+    const speed = speedFor(), aim = Math.min(nerve.safe * wrong(speed), nerve.inside * need), { size } = bench.hanging!.order;
     const long = 2 * (1.15 * size + 0.5), time = (long * pixels) / speed, ahead = 0.8 * time;
     // People feel well how something swings, but not when their own hand will be there.
     const line = choose(bench, aim, ahead + dice.normal() * (0.03 + 0.1 * ahead));
     if (!line) {
-      // The turn will bring another side.
+      // The turn will bring another side. If it does not, what is left has to do.
       rests = 0.3;
       waited += rests;
+      if (waited > 6) need *= 0.8;
       return;
     }
     waited = 0;
