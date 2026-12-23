@@ -1,7 +1,7 @@
 /** Plays a run without a page, and writes down what came of it. */
 import type { GameEvent, Spot } from "../contract.ts";
 import { createFlatBench } from "./flat.ts";
-import type { Player } from "./players.ts";
+import type { Player, Table } from "./players.ts";
 import type { Keep, Tally } from "./records.ts";
 import { createRules, gripOf } from "./rules.ts";
 import type { Tuning } from "./tuning.ts";
@@ -32,8 +32,8 @@ const FRAME = 1 / 60;
 /** The memory of somebody who has played before. */
 export const used: Keep = { read: () => JSON.stringify({ runs: 40, score: 1e9, skin: 0.001, pot: 1e9, last: [] }), write() {} };
 
-export function playRun(player: Player, seed: number, picture: Picture, { tuning, keep = used, longest = 1200 }: { tuning?: Tuning; keep?: Keep; longest?: number } = {}): Report {
-  const { half, pixels, isFinger } = PICTURES[picture], bench = createFlatBench(half), rules = createRules(keep, tuning);
+export function playRun(player: Player, seed: number, picture: Picture, { tuning, keep = used, longest = 1200, bench = createFlatBench(PICTURES[picture].half) }: { tuning?: Tuning; keep?: Keep; longest?: number; bench?: Table } = {}): Report {
+  const { half, pixels, isFinger } = PICTURES[picture], rules = createRules(keep, tuning);
   rules.start(seed, half, gripOf(pixels, isFinger));
   let heard: readonly GameEvent[] = [], lasts = 0, over = false, number = 0, wasted = 0, cuts = 0, came = 0, bursts = 0, cleanStart = false;
   const skins: number[] = [], jellies: Report["jellies"][number][] = [];

@@ -76,7 +76,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       phase = "run";
       events.push({ kind: "run", phase: "start", score: 0, best: records.best.score, kept: 0 });
     }
-    const { skin, at, wobble } = event, counts = skin <= hanging.need, times = counts ? 1 : 2;
+    const { skin, at, wobble } = event, counts = skin <= hanging.need;
     let gain = 0;
     if (counts) {
       // What was thin already pays only for how much thinner it got.
@@ -86,8 +86,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       hanging.skin = Math.min(hanging.skin ?? Infinity, skin);
     } else hanging.times = Math.max(1, hanging.times - 1);
     hanging.at = at;
-    hanging.need *= tuning.closer ** times;
-    heat += times * tuning.heat.cut;
+    hanging.need *= tuning.closer ** (counts ? 1 : tuning.rough);
+    heat += counts ? tuning.heat.cut : tuning.heat.rough;
     tally = { ...tally, cuts: tally.cuts + 1 };
     const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null;
     events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need });

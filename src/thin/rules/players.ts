@@ -2,9 +2,16 @@
  * Players made of code, for tuning. They look, choose a side, and swipe along the honey as near as they dare. Their hand is
  * off by some pixels at both ends of the line, by more the faster it goes. These are guesses about people, not measurements.
  */
-import { MM, type GameEvent, type Spot } from "../contract.ts";
-import type { FlatBench } from "./flat.ts";
+import { MM, type Bench, type GameEvent, type Spot } from "../contract.ts";
+import type { View } from "./flat.ts";
 import type { Random } from "./random.ts";
+
+/** A bench that somebody made of code can look at. */
+export interface Table extends Bench {
+  readonly hanging: { readonly order: { readonly size: number }; readonly burst: boolean; readonly age: number } | null;
+  /** How it will be seen in so many seconds. */
+  look(ahead?: number): View | null;
+}
 
 export interface Hand {
   /** Pixels that each end of a slow line is off by, and how much more at 1000 pixels in a second. That grows with the square. */
@@ -59,7 +66,7 @@ export const NERVES = {
 export interface Player {
   hear(events: readonly GameEvent[]): void;
   /** Moves the blade for the next `dt` seconds. Returns true when it wants to keep the jelly. */
-  play(bench: FlatBench, dt: number): boolean;
+  play(bench: Table, dt: number): boolean;
 }
 
 /** Where a line lies: the way it is seen from the middle, and how far out it is. */
@@ -89,7 +96,7 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
   /** Slower where it has to be exact, but nobody creeps. */
   const speedFor = () => hand.speed * Math.min(1, Math.max(0.4, (need / (4 * wrong(hand.speed))) ** 0.7));
 
-  function choose(bench: FlatBench, aim: number, ahead: number): Line | null {
+  function choose(bench: Table, aim: number, ahead: number): Line | null {
     const view = bench.look(ahead), turn = dice.next(), all: (Line & { room: number })[] = [];
     if (!view) return null;
     for (let i = 0; i < SIDES; i++) {
@@ -103,9 +110,9 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
     return all.sort((a, b) => b.room - a.room)[Math.floor(dice.next() ** 2 * all.length)] ?? null;
   }
 
-  function plan(bench: FlatBench): void {
+  function plan(bench: Table): void {
     const speed = speedFor(), aim = Math.min(nerve.safe * wrong(speed), nerve.inside * need), { size } = bench.hanging!.order;
-    const long = 2 * (1.15 * size + 0.5), time = (long * pixels) / speed, ahead = 0.8 * time;
+    const long = 2 * (1.15 * size + 0.5), time = (long * pixels) / speed, ahead = 0.5 * time;
     // People feel well how something swings, but not when their own hand will be there.
     const line = choose(bench, aim, ahead + dice.normal() * (0.03 + 0.1 * ahead));
     if (!line) {

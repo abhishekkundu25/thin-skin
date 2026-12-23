@@ -58,7 +58,7 @@ export function describe(name: string, reports: readonly Report[]): string {
     name.padEnd(20), `s ${three(reports.map(({ lasts }) => lasts)).padEnd(15)}`, `score ${three(reports.map(({ score }) => score)).padEnd(21)}`, `mean ${mean(reports.map(({ score }) => score)).toFixed(0).padStart(6)}`,
     `kept ${three(reports.map(({ kept }) => kept)).padEnd(12)}`, `cuts/jelly ${mean(jellies.map(({ cuts }) => cuts)).toFixed(1)}`, `skin ${three(reports.flatMap(({ skins }) => skins), 1).padEnd(15)}`,
     `wasted ${((100 * mean(reports.map(({ wasted }) => wasted))) / mean(reports.map(({ cuts }) => cuts))).toFixed(0)}%`, `deep ${three(deep, 2)}`, `<1.5 ${((100 * deep.filter((mm) => mm < 1.5).length) / deep.length).toFixed(0)}%`,
-    `peeled ${((100 * jellies.filter(({ peeled }) => peeled).length) / Math.max(1, jellies.length)).toFixed(1)}%`, `lost ${at(reports.map(({ lost }) => lost), 0.5)}`, reports.some(({ over }) => !over) ? `NO END ${reports.filter(({ over }) => !over).length}` : "",
+    `peeled ${((100 * jellies.filter(({ peeled }) => peeled).length) / Math.max(1, jellies.length)).toFixed(1)}%`, `lost ${at(reports.map(({ lost }) => lost), 0.5)}`, `one kept before the first burst ${((100 * reports.filter(({ cleanStart }) => cleanStart).length) / reports.length).toFixed(0)}%`, reports.some(({ over }) => !over) ? `NO END ${reports.filter(({ over }) => !over).length}` : "",
   ].join("  ");
 }
 

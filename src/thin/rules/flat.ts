@@ -121,8 +121,9 @@ export function createFlatBench(half: Spot): FlatBench {
     return false;
   }
 
-  function cut(one: Held, from: Spot, to: Spot, speed: number): void {
-    const { order: { id, size, liquid, flavour }, solid: { honey, inside, share }, stays, over } = one, now = pose(one, 0), see = seer(now);
+  /** As on the real bench it is cut as it was when the blade passed the honey, half way through. `took` is how long it was in the jelly. */
+  function cut(one: Held, from: Spot, to: Spot, speed: number, took: number): void {
+    const { order: { id, size, liquid, flavour }, solid: { honey, inside, share }, stays, over } = one, now = pose(one, -0.5 * took * pace), see = seer(now);
     let { normal, far } = faceOf(from, to, now);
     const along = (list: Float32Array, i: number) => normal[0] * list[i]! + normal[1] * list[i + 1]! + normal[2] * list[i + 2]!;
     let low = 0, high = 0;
@@ -186,7 +187,7 @@ export function createFlatBench(half: Spot): FlatBench {
         const way = Math.hypot(at.x - since.x, at.y - since.y), begin = since;
         since = null;
         if (way < 2 * STEP) continue;
-        cut(held, { x: begin.x, y: begin.y }, at, way / Math.max(1e-3, when - begin.at));
+        cut(held, { x: begin.x, y: begin.y }, at, way / Math.max(1e-3, when - begin.at), when - begin.at);
         if (held.burst) return;
         jelly = jellyOf(held);
       }
@@ -204,7 +205,7 @@ export function createFlatBench(half: Spot): FlatBench {
       const x = jelly[i]! - begin.x, y = jelly[i + 1]! - begin.y;
       if (Math.abs(x * dy - y * dx) / long < near) end = Math.max(end, (x * dx + y * dy) / long);
     }
-    if (long > ENOUGH * end) cut(held, { x: begin.x, y: begin.y }, at, long / Math.max(1e-3, clock - begin.at));
+    if (long > ENOUGH * end) cut(held, { x: begin.x, y: begin.y }, at, long / Math.max(1e-3, clock - begin.at), clock - begin.at);
   }
 
   function strokes(dt: number): void {

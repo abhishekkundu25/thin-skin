@@ -74,8 +74,8 @@ describe("a cut", () => {
     expect(gain).toBe(0);
     expect(times).toBe(1);
     expect(pot).toBe(one.all("pot")[0]!.pot);
-    // Too thick a cut brings it nearer twice.
-    expect(need(one)).toBeCloseTo(line * TUNING.closer ** 3);
+    // Too thick a cut brings it nearer faster.
+    expect(need(one)).toBeCloseTo(line * TUNING.closer ** (1 + TUNING.rough));
   });
 
   it("says a name when it is hardly there any more", () => {
