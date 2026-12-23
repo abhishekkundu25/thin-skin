@@ -1,4 +1,7 @@
-import type { Spot } from "../game/contract";
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+}
 
 /** A finger that has gone no farther than this in so many milliseconds only rests there. */
 const RESTS = { pixels: 12, after: 80 } as const;

@@ -171,7 +171,7 @@ const octopus: Field = (x, y, z) => {
   return smoothMax(d, -y, 0.2);
 };
 
-/** A slice of a round fruit that lies flat, with its rind to the front left. Its middle is also in render/media.ts. */
+/** A slice of a round fruit that lies flat, with its rind to the front left. */
 const wedge: Field = (x, y, z) => {
   const dx = x - 0.5, dz = z + 0.9;
   // Along the axis of symmetry, away from the tip, and to its side.

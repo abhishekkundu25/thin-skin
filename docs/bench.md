@@ -121,7 +121,7 @@ The honey is some 2200 particles, however large the jelly is. If its thread fall
 | Processor at its fast clock | 0.8 / 1.1 / 6.1 | 3.3 / 6.1 / 6.1 | 2.9 / 3.8 / 6.4 |
 | At the slow clock that it goes over to with so little to do | 2.5 / 4.7 / 14.8 | 10.6 / 14.1 / 14.8 | 3.4 / 5.4 / 14.4 |
 | Four times slower, 390 by 844 at three pixels | 2.4 / 3.6 / 15.3 | 11.2 / 15.3 / 15.3 | 2.8 / 3.5 / 8.7 |
-| Jelly Slice on the same day, `scripts/arena-load.mjs` | 1.8 / 3.0 / 6.8 | 4.8 / 6.8 / 6.8 | 4.2 / 5.1 / 7.0 |
+| Jelly Slice on the same day, with many jellies in the air | 1.8 / 3.0 / 6.8 | 4.8 / 6.8 / 6.8 | 4.2 / 5.1 / 7.0 |
 | Jelly Slice, four times slower | 7.4 / 13.1 / 20.2 | 12.6 / 15.1 / 20.2 | 3.5 / 6.9 / 12.9 |
 
 In the slowed rows the thread of the honey waits after each piece of work, so it needs four times what is written there. It still keeps up: in 95% of the frames the honey is no more than one frame older than the jelly.

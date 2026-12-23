@@ -5,7 +5,6 @@ import type { PocketView } from "../liquid";
 import type { Grid } from "../liquid/inside";
 import { MM } from "../thin/contract";
 import { mediumIndex, type Flavour } from "./flavours";
-import type { Grain } from "./media";
 
 /** No more pieces show their pocket at once. */
 export const MOST_CORES = 48;
@@ -15,6 +14,13 @@ export const MOST_MOULDS = 12;
 const MOST_CORNERS = 16384;
 /** They are sent in parts of this many bytes. */
 const PART = 4096;
+
+/** The space in which the pocket lies: that of the mould at rest, moved and scaled. */
+export interface Grain {
+  readonly middle: readonly [number, number, number];
+  readonly scale: number;
+  readonly taper: number;
+}
 
 interface Slot {
   readonly slot: number;
@@ -30,7 +36,7 @@ const zeros = () => new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
 export class Cores {
   /** As matrices, because three.js sends lists of numbers again with every draw. */
   readonly block = new THREE.UniformsGroup().setName("Pockets");
-  /** What is in the open ones, see core.glsl. A texture would be one more than a phone has. */
+  /** What is in the open ones, see pockets.glsl. A texture would be one more than a phone has. */
   readonly shares = new THREE.UniformsGroup().setName("Shares");
   private readonly corners = new Uint8Array(MOST_CORNERS);
   private readonly parts = Array.from({ length: MOST_CORNERS / PART }, (_, i) => Object.assign(new THREE.Uniform(new Uint32Array(this.corners.buffer, PART * i, PART / 4)), { type: "uint" }));

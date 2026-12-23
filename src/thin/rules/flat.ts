@@ -3,7 +3,7 @@
  * points hangs there and turns, the blade takes all points beyond a plane through the eye, and the skin is what is left
  * between that plane and the honey.
  */
-import { EYE } from "../../arena/feel.ts";
+import { EYE } from "../bench/feel.ts";
 import { MM, PEELED, type Bench, type GameEvent, type Order, type Spot } from "../contract.ts";
 import { solidOf, type Solid } from "./solids.ts";
 

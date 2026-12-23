@@ -67,7 +67,7 @@ export interface Flavour extends Dye {
   readonly juice?: string;
 }
 
-/** Bands in each round. Patterns with fewer colours say each more than once. The same number is in shaders/medium.glsl. */
+/** Bands in each round. Patterns with fewer colours say each more than once. */
 export const BANDS = 8;
 
 const RED: Dye = { absorb: [0.3, 3.0, 2.6], scatter: [0.4, 0.05, 0.05] };
@@ -241,14 +241,8 @@ export const LIQUIDS: readonly Flavour[] = [
   { id: "raspberry", name: "Blue raspberry", swatch: "#1479e6", absorb: [4.6, 1.5, 0.16], scatter: [0.03, 0.3, 1.1], haze: 0, bubbles: 0, anisotropy: 0.6 },
 ];
 
-/** What must not be cut. No jelly at all, so only the sky knows how it looks. */
-export const HAZARD: Flavour = { id: "hazard", name: "Burr", swatch: "#ff4a1c", absorb: [9, 9, 9], scatter: [0, 0, 0], haze: 0, bubbles: 0, anisotropy: 0 };
-
 /** Everything that the shaders know by number. */
-export const MEDIA: readonly Flavour[] = [...SOLID, ...FRUITS, ...SWEETS, HAZARD, ...LIQUIDS, ...CLEAR];
-export const PATTERNS: readonly Pattern[] = MEDIA.flatMap(({ pattern }) => pattern ?? []);
-
-export const juiceIndex = (flavour: Flavour): number => mediumIndex(MEDIA.find(({ id }) => id === flavour.juice) ?? flavour);
+export const MEDIA: readonly Flavour[] = [...SOLID, ...FRUITS, ...SWEETS, ...LIQUIDS, ...CLEAR];
 
 export function mediumIndex({ id }: Flavour): number {
   const index = MEDIA.findIndex((medium) => medium.id === id);

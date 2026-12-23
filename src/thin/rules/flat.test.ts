@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { EYE } from "../../arena/feel.ts";
+import { EYE } from "../bench/feel.ts";
 import { MM, type GameEvent, type Order, type Spot } from "../contract.ts";
 import { createFlatBench } from "./flat.ts";
 import { random } from "./random.ts";

@@ -8,9 +8,9 @@ export interface Blob {
   readonly major?: number;
 }
 
-/** No pocket has more. The same number is in render/shaders/core.glsl. */
+/** No pocket has more. The same number is in render/shaders/lamp/form.glsl. */
 export const MOST_BLOBS = 3;
-/** How wide the blobs melt together. The same number is in render/shaders/core.glsl. */
+/** How wide the blobs melt together. The same number is in render/shaders/lamp/form.glsl. */
 const MELT = 0.1;
 
 const blob = (x: number, y: number, z: number, rx: number, ry: number, rz: number): Blob => ({ at: [x, y, z], radii: [rx, ry, rz] });
@@ -43,7 +43,7 @@ export const CORES: Record<MouldId, readonly Blob[]> = {
   octopus: [blob(0, 0.93, -0.03, 0.38, 0.32, 0.34), blob(0, 0.55, 0, 0.27, 0.24, 0.27)],
 };
 
-/** About the distance to the wall of the pocket, negative in the liquid. The same as `coreAt` in render/shaders/core.glsl. */
+/** About the distance to the wall of the pocket, negative in the liquid. The same as `coreAt` in render/shaders/lamp/form.glsl. */
 export function coreField(blobs: readonly Blob[]): Field {
   return (x, y, z) => {
     let d = Infinity;

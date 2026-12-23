@@ -3,8 +3,7 @@ import codeChunk from "./shaders/code.glsl?raw";
 import common from "./shaders/common.glsl?raw";
 import fullscreenVertex from "./shaders/fullscreen.vert.glsl?raw";
 import { MOST_CORES, MOST_MOULDS } from "./cores";
-import { MEDIA, PATTERNS } from "./flavours";
-import { patternBlock } from "./media";
+import { MEDIA } from "./flavours";
 
 export type Uniforms = Record<string, THREE.IUniform>;
 
@@ -12,7 +11,7 @@ interface ShaderOptions extends Omit<THREE.ShaderMaterialParameters, "vertexShad
   vertex: string;
   fragment: string;
   uniforms: Uniforms;
-  /** Blocks of uniforms, besides that of the patterns. Those that the shader does not name are left out. */
+  /** Blocks of uniforms. Those that the shader does not name are left out. */
   blocks?: readonly THREE.UniformsGroup[];
 }
 
@@ -22,11 +21,11 @@ export function shader({ vertex, fragment, uniforms, defines, blocks = [], ...re
     vertexShader: `${codeChunk}\n${vertex}`,
     fragmentShader: `${common}\n${codeChunk}\n${fragment}`,
     uniforms,
-    defines: { MEDIA: MEDIA.length, PATTERNS: PATTERNS.length, CORES: MOST_CORES, MOULDS_IN_USE: MOST_MOULDS, ...defines },
+    defines: { MEDIA: MEDIA.length, CORES: MOST_CORES, MOULDS_IN_USE: MOST_MOULDS, ...defines },
     blending: THREE.NoBlending,
     ...rest,
   });
-  material.uniformsGroups = [patternBlock, ...blocks].filter(({ name }) => fragment.includes(`uniform ${name} `));
+  material.uniformsGroups = blocks.filter(({ name }) => fragment.includes(`uniform ${name} `));
   return material;
 }
 

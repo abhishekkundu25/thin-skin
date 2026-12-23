@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { BodyShape, BodyState, DeformedSurface, MouldId } from "../../core/types";
-import { EYE } from "../../arena/feel";
+import { EYE } from "../bench/feel";
 import { CORES, coreField, createFilled, cutBody, deformSurface } from "../../geometry";
 import { polygonise } from "../../geometry/polygonise";
 import { poseOf } from "../../liquid";
