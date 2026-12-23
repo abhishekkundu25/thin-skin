@@ -1,8 +1,8 @@
 // Keeps the game for when there is no net. vite.config.ts writes in what it is made of.
-const NAME = `jelly-slice-${"VERSION"}`, FILES = ["FILES"];
+const NAME = `thin-skin-${"VERSION"}`, FILES = ["FILES"];
 /** Milliseconds after which a net that hardly works counts as none. */
 const PATIENCE = 4000;
-const isOurs = (name) => name.startsWith("jelly-slice-");
+const isOurs = (name) => name.startsWith("thin-skin-");
 
 addEventListener("install", (event) => {
   // The page has no version in its name, so an old one that the browser still has must not get in here.
