@@ -1,0 +1,170 @@
+import type { Command, GameEvent, JellyId, Rules, Spot } from "../contract.ts";
+import { levelOf } from "./levels.ts";
+import { createRecords, type Best, type Keep, type Records, type Tally } from "./records.ts";
+import { AGAIN, GRIP, NAMES, NEXT, TUNING, type Tuning } from "./tuning.ts";
+
+type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
+
+/** What the page may look at besides the events. */
+export interface Game extends Rules {
+  /** `grip` is how much farther out lines are, see `gripOf`. */
+  start(seed: number, half: Spot, grip?: number): void;
+  readonly records: Records;
+  readonly tally: Tally;
+  /** Whether this is the first run ever, and nothing was kept in it yet. A burst costs nothing then. */
+  readonly learns: boolean;
+}
+
+/** From how many pixels a metre of the bench is wide. A line that nobody can hit is no fun, and a finger is no finer on a small picture. */
+export const gripOf = (pixels: number): number => Math.min(GRIP.most, Math.max(1, GRIP.metre / pixels));
+
+/** The jelly that hangs there. */
+interface Hanging {
+  readonly id: JellyId;
+  /** How thin a cut has to be to count. */
+  need: number;
+  pot: number;
+  /** For the next cut. */
+  times: number;
+  /** The thinnest of the cuts that counted. */
+  skin: number | null;
+  at: Spot;
+}
+
+export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
+  const records = createRecords(keep);
+  let seed = 0, half: Spot = { x: 1, y: 1 }, grip = 1, number = 0, ids = 0, wants = false;
+  let phase: "off" | "ready" | "run" | "over" = "off", hanging: Hanging | null = null;
+  /** Seconds until the next jelly comes, and whether the run begins anew with it. */
+  let wait = Infinity, anew = false;
+  let before: Best = records.best, told = new Set<keyof Best>();
+  let tally = empty();
+  let commands: Command[] = [], events: GameEvent[] = [];
+
+  const worth = (skin: number) => (tuning.worth * grip) / Math.max(skin, tuning.thinnest);
+  const learns = () => records.runs === 0 && tally.kept === 0;
+
+  function hang(): void {
+    const level = levelOf(++number, seed, half, grip, tuning), id = ++ids;
+    hanging = { id, need: level.need, pot: 0, times: 1, skin: null, at: { x: 0, y: 0 } };
+    commands.push({ kind: "hang", order: { id, ...level.order } });
+    events.push({ kind: "goal", id, number, need: level.need }, { kind: "heat", level: level.heat }, { kind: "dare", level: 0 });
+    wait = Infinity;
+  }
+
+  function ready(): void {
+    phase = "ready";
+    number = 0;
+    tally = empty();
+    events.push({ kind: "run", phase, score: 0, best: records.best.score, kept: 0 });
+    hang();
+  }
+
+  /** 0 to 1: how much of what one has is in the pot, and how thin it is by now. */
+  function stake({ pot, skin }: Hanging): number {
+    if (!pot || skin === null) return 0;
+    const share = pot / (pot + 0.4 * tally.score + 6 * tuning.worth), thin = 1 - Math.min(1, Math.log2(1 + skin / grip) / 2.6);
+    return Math.min(1, 0.7 * share + 0.4 * thin);
+  }
+
+  function shave(event: Of<"shave">): void {
+    if (!hanging || event.id !== hanging.id || phase === "over") return;
+    if (phase === "ready") {
+      phase = "run";
+      events.push({ kind: "run", phase: "start", score: 0, best: records.best.score, kept: 0 });
+    }
+    const { skin, at, wobble } = event, counts = skin <= hanging.need;
+    let gain = 0;
+    if (counts) {
+      // What was thin already pays only for how much thinner it got.
+      gain = Math.max(1, Math.round(hanging.times * (worth(skin) - worth(event.before)) * (1 + tuning.moving * wobble)));
+      hanging.pot += gain;
+      hanging.times++;
+      hanging.skin = Math.min(hanging.skin ?? Infinity, skin);
+    }
+    hanging.at = at;
+    hanging.need *= tuning.closer;
+    tally = { ...tally, cuts: tally.cuts + 1 };
+    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null;
+    events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need });
+    events.push({ kind: "dare", level: stake(hanging) });
+    if (event.bare >= tuning.peeled && hanging.pot > 0) keepIt(true);
+  }
+
+  function keepIt(peeled: boolean): void {
+    if (!hanging || phase !== "run" || !hanging.pot) return;
+    const gain = Math.round(hanging.pot * (peeled ? tuning.prize : 1)), skin = hanging.skin!, { at } = hanging;
+    tally = { ...tally, score: tally.score + gain, kept: tally.kept + 1, pot: Math.max(tally.pot, gain), skin: Math.min(tally.skin ?? Infinity, skin) };
+    events.push({ kind: "kept", gain, score: tally.score, thinnest: skin, peeled, at }, { kind: "dare", level: 0 });
+    // In the first run all of them would be broken all the time.
+    if (records.runs > 0) {
+      const tell = (what: keyof Best, value: number, was: number | null, isBetter: boolean) => {
+        if (!isBetter || (what === "score" && told.has(what))) return;
+        told.add(what);
+        events.push({ kind: "record", what, value, before: was ?? 0 });
+      };
+      tell("score", tally.score, before.score, tally.score > before.score);
+      tell("skin", skin, before.skin, skin < Math.min(before.skin ?? Infinity, ...(told.has("skin") ? [tally.skin!] : [])) || (!told.has("skin") && skin < (before.skin ?? Infinity)));
+      tell("pot", gain, before.pot, gain > before.pot && !told.has("pot"));
+    }
+    commands.push({ kind: "take" });
+    hanging = null;
+    wait = NEXT;
+  }
+
+  function burst(event: Of<"burst">): void {
+    if (!hanging || event.id !== hanging.id || phase === "over") return;
+    const { pot } = hanging, { deep, at } = event;
+    hanging = null;
+    commands.push({ kind: "time", pace: 0.22, over: 0.05 });
+    events.push({ kind: "dare", level: 0 });
+    if (learns()) {
+      // Who has never kept one does not know yet what must not happen. Now they have seen it.
+      [wait, anew] = [AGAIN, true];
+      return;
+    }
+    tally = { ...tally, lost: pot, deep };
+    phase = "over";
+    records.add(tally);
+    events.push({ kind: "lost", pot, deep, score: tally.score, at }, { kind: "run", phase, score: tally.score, best: records.best.score, kept: tally.kept });
+  }
+
+  return {
+    records,
+    get tally() {
+      return tally;
+    },
+    get learns() {
+      return learns();
+    },
+    start(newSeed, size, newGrip = 1) {
+      [seed, half, grip, before, told, wants, anew] = [newSeed, size, newGrip, records.best, new Set(), false, false];
+      [commands, events] = [[{ kind: "time", pace: 1, over: 0 }], []];
+      ready();
+    },
+    keep() {
+      wants = true;
+    },
+    step(dt, happened) {
+      if (phase === "run") tally = { ...tally, seconds: tally.seconds + dt };
+      for (const event of happened) {
+        if (event.kind === "shave") shave(event);
+        else if (event.kind === "burst") burst(event);
+      }
+      if (wants) keepIt(false);
+      wants = false;
+      if (phase !== "over" && (wait -= dt) <= 0) {
+        if (anew) {
+          anew = false;
+          commands.push({ kind: "time", pace: 1, over: 0.15 });
+          ready();
+        } else hang();
+      }
+      const out = { commands, events };
+      [commands, events] = [[], []];
+      return out;
+    },
+  };
+}
+
+const empty = (): Tally => ({ score: 0, skin: null, pot: 0, seconds: 0, cuts: 0, kept: 0, lost: 0, deep: 0 });
