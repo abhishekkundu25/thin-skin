@@ -6,7 +6,9 @@ import { BakedCube } from "./cube";
 import { Cores } from "./cores";
 import { CORES, coreField } from "../geometry/core";
 import { MM } from "../thin/contract";
-import { facesOf } from "./faces";
+import { facesOf, isSame, type Face } from "./faces";
+import { goalLine, honeyPoints, WAYS } from "./goal";
+import { Overlay } from "./overlay";
 import { lookThrough } from "./eye";
 import { LIQUIDS, MEDIA, mediumIndex } from "./flavours";
 import { Herd } from "./herd";
@@ -38,17 +40,34 @@ export interface Mood {
   dust: number;
   /** How bright the lamp is: 1 as usual, 0 in the dark. */
   lamp: number;
+  /** How much brighter than usual honey shines through thin skin: 1 as usual. */
+  shine: number;
+  /** 0 to 1: the dark comes in from the sides, and what is behind the jelly comes nearer. */
+  dare: number;
   /** Where the eye has gone, in metres. Only what is behind the jelly follows it, because the blade cuts as if it stood still. */
   readonly eye: THREE.Vector2;
   /** What the honey throws on the bench below. */
   readonly spill: THREE.Color;
+  /** Light that floods the room from a place in the picture. */
+  readonly flood: { readonly at: THREE.Vector2; readonly color: THREE.Color };
+  /** 0 to 1: how much light is still in honey that runs out. */
+  molten: number;
   /** Small lights that jelly catches: the tip of the blade, the last cut, and honey that runs out. */
   readonly glows: readonly { readonly at: THREE.Vector3; readonly color: THREE.Color }[];
+  /** Millimetres that a cut may leave at most. The line of it is drawn as strongly as `overlay.goal` says. */
+  need: number;
+  /**
+   * What the light does on the face of the last cut. It runs over it along `way` in the picture: `run` goes from -1 on one side
+   * to 1 on the other. And a glint goes around its rim, `around` in radians.
+   */
+  readonly fresh: { readonly way: THREE.Vector2; run: number; running: number; around: number; glinting: number };
 }
 
 export interface Stage {
   readonly camera: THREE.PerspectiveCamera;
   readonly mood: Mood;
+  /** What is drawn over the picture: the blade, the goal and all that sparks. */
+  readonly overlay: Overlay;
   /** Half of the picture in the plane of the blade, in metres. */
   readonly half: THREE.Vector2;
   /**
@@ -111,13 +130,15 @@ const PATIENCE = 0.6;
 const MOST_RATIO = 2, MOST_PIXELS = 4.2e6;
 const LAMPS = 3;
 /** What is small and out of focus: jewels on the bench, lights far away and dust. */
-const JEWELS = 34, LIGHTS = 9, DUST = 80;
+const JEWELS = 24, LIGHTS = 8, DUST = 90;
 /** Where the lamp and the far edge of the bench are in the picture, in halves of its height. */
 const PLACES = { LAMP_AT: "vec2(-0.06, 0.12)", BENCH: "-0.70" };
 /** So many faces of cuts at most show how thin the skin is behind them when one sees them from the side: those with the least. */
 const FACES = 12;
 /** Steps along a line of sight through the honey. */
 const MARCH = 40;
+/** Places on a line of sight at which is looked whether there still is honey in an open pocket. */
+const LOOKS = 10;
 /** For all jelly at once, so that no buffer has to grow while somebody plays. */
 const ROOM = { vertices: 90_000, indices: 540_000 };
 const NOTHING_IN_FRONT = 100;
@@ -136,7 +157,8 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
 
   const room = new BakedCube(256, roomFragment);
   const mood: Mood = {
-    clock: 0, dust: 0, lamp: 1, eye: new THREE.Vector2(), spill: new THREE.Color(0),
+    clock: 0, dust: 0, lamp: 1, shine: 1, dare: 0, eye: new THREE.Vector2(), spill: new THREE.Color(0), flood: { at: new THREE.Vector2(), color: new THREE.Color(0) }, molten: 0, need: 0,
+    fresh: { way: new THREE.Vector2(1, 0), run: 0, running: 0, around: 0, glinting: 0 },
     glows: Array.from({ length: LAMPS }, () => ({ at: new THREE.Vector3(0, 0, 1), color: new THREE.Color(0) })),
   };
   const cores = new Cores(), flow = new Skin(LIQUIDS.map(mediumIndex)), herd = new Herd(ROOM), bodies = new Map<number, DeformedSurface>();
@@ -170,6 +192,8 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     uGlowAt: { value: mood.glows.map(({ at }) => at) }, uGlow: { value: mood.glows.map(({ color }) => color) },
     uAura: { value: bloom[3]!.texture }, uFine: { value: true }, uAlone: { value: false }, uHair: { value: 1 },
     uFaces: { value: Array.from({ length: FACES }, () => new THREE.Vector4()) }, uFaceCount: { value: 0 }, uFaceCore: { value: -1 },
+    uFresh: { value: new THREE.Vector4() }, uFreshMiddle: { value: new THREE.Vector4(0, 0, 0, 1) }, uFreshWay: { value: new THREE.Vector3(1, 0, 0) }, uRun: { value: new THREE.Vector4() },
+    uShine: { value: 1 }, uDare: { value: 0 }, uMolten: { value: 0 }, uFlood: { value: mood.flood.color }, uFloodAt: { value: mood.flood.at },
     uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
     uRayX: { value: new THREE.Vector3() }, uRayY: { value: new THREE.Vector3() }, uFocusZ: { value: eye },
   } satisfies Uniforms;
@@ -195,11 +219,12 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     ...shared, uFront: { value: front.textures[0] }, uFrontRest: { value: front.textures[1] }, uBack: { value: back.textures[0] }, uBackRest: { value: back.textures[1] },
     // Behind the second layer is only the room, which cannot be read while it is drawn on. The lights around are enough.
     uScene: { value: i === 0 ? behind.texture : nothing },
-  }, { LAMPS, MARCH, FACES, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
+  }, { LAMPS, MARCH, LOOKS, FACES, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
   const bloomDown = new ScreenPass(bloomFragment, { uSource: { value: null }, uFirst: { value: false } });
   const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
   Object.assign(bloomUp.material, add);
-  const develop = new ScreenPass(developFragment, { uSource: { value: picture.texture }, uBloom: { value: bloom[0]!.texture } });
+  const develop = new ScreenPass(developFragment, { uSource: { value: picture.texture }, uBloom: { value: bloom[0]!.texture }, uDare: shared.uDare, uHalf: shared.uHalf });
+  const overlay = new Overlay(half, layers[0]!.front.textures[0]!);
 
   function resize(width: number, height: number, wantedRatio: number): void {
     screen = [width, height, wantedRatio];
@@ -212,6 +237,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tangent));
     half.set(eye * tangent * camera.aspect, eye * tangent);
     lookThrough(half, camera, 0, 0, eye);
+    overlay.point = (2 * half.x) / width;
     shared.uHair.value = Math.max(0.8, 0.6 * ratio * detail.scale);
     shared.uRayX.value.set(half.x / eye, 0, 0);
     shared.uRayY.value.set(0, half.y / eye, 0);
@@ -265,6 +291,10 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     shared.uClock.value = mood.clock;
     shared.uDust.value = mood.dust;
     shared.uLamp.value = mood.lamp;
+    shared.uShine.value = mood.shine;
+    shared.uDare.value = mood.dare;
+    shared.uMolten.value = mood.molten;
+    showHanging();
     const [first, second] = layers as [typeof layers[0], typeof layers[0]];
     peel(first.front, null, firstFront, NOTHING_IN_FRONT);
     peel(first.back, first.front, nextBack, -NOTHING_IN_FRONT);
@@ -290,6 +320,22 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       bloomUp.draw(renderer, bloom[i - 1]!);
     }
     develop.draw(renderer, null);
+    if (overlay.prepare()) renderer.render(overlay.scene, camera);
+  }
+
+  const goalAt = new Float32Array(2 * WAYS), way = new THREE.Vector3();
+  /** What follows the jelly that hangs there: the goal around its honey, and the light on the face that was cut last. */
+  function showHanging(): void {
+    const pose = hanging && liquids?.viewOf(hanging.id)?.pose, { fresh, need } = mood;
+    if (!pose) return overlay.setGoal(null);
+    if (overlay.goal > 0.005) goalLine(honeyPoints(hanging!.mould), pose, eye, need / MM, goalAt);
+    overlay.setGoal(overlay.goal > 0.005 ? goalAt : null);
+    shared.uRun.value.set(fresh.run, fresh.running, fresh.around, fresh.glinting);
+    if (fresh.running + fresh.glinting === 0) return;
+    const { x, y, z } = shared.uFresh.value, across = shared.uFreshWay.value;
+    way.set(fresh.way.x, fresh.way.y, 0).applyMatrix3(pose.back);
+    across.set(x, y, z);
+    across.copy(way).addScaledVector(across, -way.dot(across)).normalize();
   }
 
   /** The first use of a shader waits until it is compiled. So all are sent off before anything is drawn. */
@@ -325,6 +371,8 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     send(() => {
       room.draw(renderer);
       render(0);
+      overlay.show();
+      renderer.compile(overlay.scene, camera);
     });
     isAlive = isFull = false;
   }
@@ -386,21 +434,32 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     liquids = null;
     cores.sendAll();
     render(0);
+    overlay.show();
+    renderer.render(overlay.scene, camera);
     liquids = given;
   }
 
-  /** Of the jelly that has come last, or was cut last. */
-  function showFaces(core: number, mould: MouldId, { surface }: BodyShape): void {
-    const faces = facesOf(surface, coreField(CORES[mould])).slice(0, FACES);
-    shared.uFaceCore.value = core;
-    shared.uFaceCount.value = faces.length;
-    faces.forEach(({ normal, reach }, i) => shared.uFaces.value[i]!.set(...normal, reach));
+  /** The jelly with honey that has come last, or was cut last, and the faces that cuts have left on it. */
+  let hanging: { readonly id: number; readonly mould: MouldId } | null = null, cutFaces: Face[] = [];
+
+  function hang(id: number, core: number, mould: MouldId, { surface }: BodyShape): void {
+    const before = cutFaces, { uFaceCore, uFaceCount, uFaces, uFresh, uFreshMiddle } = shared;
+    cutFaces = facesOf(surface, coreField(CORES[mould]));
+    hanging = { id, mould };
+    uFaceCore.value = core;
+    uFaceCount.value = Math.min(FACES, cutFaces.length);
+    cutFaces.slice(0, FACES).forEach(({ normal, reach }, i) => uFaces.value[i]!.set(...normal, reach));
+    const fresh = cutFaces.find((face) => !before.some((old) => isSame(old, face)));
+    if (!fresh) return;
+    uFresh.value.set(...fresh.normal, fresh.reach);
+    uFreshMiddle.value.set(...fresh.middle, fresh.wide);
   }
 
   function removeBody(id: number): void {
     if (!bodies.delete(id)) return;
     herd.remove(id);
     cores.remove(id);
+    if (hanging?.id === id) hanging = null;
     moved = true;
   }
 
@@ -410,7 +469,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   sendAll();
 
   return {
-    camera, mood, half, resize, removeBody, render, start, change,
+    camera, mood, overlay, half, resize, removeBody, render, start, change,
     get isAlive() {
       return isAlive;
     },
@@ -425,7 +484,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       herd.add(id, { position, normal, rest, code: Float32Array.from(kind, (k) => base + k), gap: new Float32Array(kind.length), indices });
       bodies.set(id, deformed);
       moved = true;
-      if (core > 0) showFaces(core - 1, mould!, shape);
+      if (core > 0) hang(id, core - 1, mould!, shape);
     },
     updateBody(id) {
       if (!bodies.has(id)) return;
@@ -446,6 +505,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       canvas.removeEventListener("webglcontextlost", lose);
       canvas.removeEventListener("webglcontextrestored", restore);
       herd.dispose();
+      overlay.dispose();
       for (const mesh of [flow.mesh, wall, dust]) mesh.geometry.dispose();
       for (const { material } of [wall, dust]) (material as THREE.Material).dispose();
       for (const material of [firstFront, nextFront, nextBack]) material.dispose();

@@ -25,6 +25,8 @@ void main() {
   if (vZ < previous + 0.0015 + off && (KIND(codeOf(texelFetch(uPreviousRest, there, 0).w)) == DROP) == isDrop) discard;
 #else
   if (previous < 50.0 && vZ < previous + 0.0005) discard;
+  // Honey that runs inside of jelly does not end the jelly, nor the other way round.
+  if ((KIND(codeOf(texelFetch(uPreviousRest, there, 0).w)) == DROP) != isDrop) discard;
 #endif
 #endif
   int core = CORE(codeOf(vCode));

@@ -16,14 +16,14 @@ void main() {
   vec3 d = normalize(faceDirection(vUv, uFace));
   vec3 color = mix(vec3(0.030, 0.017, 0.010), vec3(0.016, 0.014, 0.018), smoothstep(-0.3, 0.6, d.y));
   // The lamp, and what it throws on the wall behind.
-  color += vec3(0.150, 0.072, 0.028) * glow(d, vec3(-0.12, 0.26, -1.0), 3.0);
-  color += vec3(0.46, 0.27, 0.125) * glow(d, vec3(-0.16, 0.42, -1.0), 14.0);
+  color += vec3(0.078, 0.036, 0.0135) * glow(d, vec3(-0.12, 0.26, -1.0), 2.6);
+  color += vec3(0.44, 0.25, 0.110) * glow(d, vec3(-0.16, 0.42, -1.0), 16.0);
   color += vec3(2.4, 1.8, 1.15) * glow(d, vec3(-0.20, 0.55, -1.0), 60.0);
   // The bench.
   color += vec3(0.085, 0.040, 0.016) * glow(d, vec3(0.0, -1.0, -0.55), 5.0);
   // A cool edge from the side, so that jelly stands off the dark.
-  color += vec3(0.13, 0.27, 0.36) * glow(d, vec3(1.0, 0.10, -0.45), 9.0);
-  color += vec3(0.09, 0.16, 0.22) * glow(d, vec3(-1.0, 0.05, -0.50), 9.0);
+  color += vec3(0.115, 0.180, 0.215) * glow(d, vec3(1.0, 0.16, -0.38), 15.0);
+  color += vec3(0.080, 0.115, 0.135) * glow(d, vec3(-1.0, 0.10, -0.42), 15.0);
   // The window makes the wet highlight.
   if (d.y > 0.05) {
     vec2 p = d.xz / d.y;

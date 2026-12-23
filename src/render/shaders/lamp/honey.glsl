@@ -5,12 +5,14 @@
 mat4 airOf;
 mat3 toRest;
 bool isOpen; // whether honey can run out, so that a grid says where it still is
+float fullness;
 
 void openCore(int core) {
   openForm(core);
   airOf = AIR(core);
   toRest = TO_REST(core);
   isOpen = airOf[0].w >= 0.0;
+  fullness = FULLNESS(core);
 }
 
 // How much of each corner of a grid in an open pocket is honey, four corners in a word. See liquid/inside.ts.
@@ -24,6 +26,10 @@ float cornerAt(int i) { return float((uShares[i >> 4][(i >> 2) & 3] >> uint((i &
 
 // Above 0 in air, below in honey, for an open pocket.
 float airAt(vec3 rest) {
+#ifdef PLAIN
+  // It is taken as full or as empty.
+  return fullness > 0.5 ? -1.0 : 1.0;
+#else
   ivec3 size = ivec3(airOf[2].w, airOf[3].xy);
   vec3 p = clamp(rest * airOf[1].w + airOf[2].xyz, vec3(0.0), vec3(size) - 1.001), f = fract(p);
   ivec3 at = ivec3(p);
@@ -35,6 +41,30 @@ float airAt(vec3 rest) {
     share += part.x * part.y * part.z * cornerAt(first + corner.x + size.x * (corner.y + size.y * corner.z));
   }
   return KERNEL_DEPTH * (0.5 - share / 255.0);
+#endif
+}
+
+// What is left in an open pocket along a line of sight, between two distances from `from`: how thick it is all together, and
+// where it begins, or -1.
+vec2 leftIn(vec3 from, vec3 dir, float enter, float leave) {
+  float stride = (leave - enter) / float(LOOKS), thick = 0.0, first = -1.0, before = 1.0;
+  for (int i = 0; i < LOOKS; i++) {
+    float t = enter + (float(i) + 0.5) * stride, d = airAt(from + dir * t);
+    if (first < 0.0 && d < 0.0) first = i == 0 ? enter : t - stride * clamp(-d / (before - d), 0.0, 1.0);
+    thick += clamp(0.5 - d / 0.05, 0.0, 1.0) * stride;
+    before = d;
+  }
+  return vec2(thick, first);
+}
+
+// Out of the honey that is left in an open pocket, at rest and not of length 1.
+vec3 surfaceAt(vec3 rest) {
+  vec3 g = vec3(1e-6);
+  for (int i = 0; i < 4; i++) {
+    vec3 e = 0.06 * vec3(i == 0 || i == 3 ? 1.0 : -1.0, i == 2 || i == 3 ? 1.0 : -1.0, i == 1 || i == 3 ? 1.0 : -1.0);
+    g += e * airAt(rest + e);
+  }
+  return g;
 }
 
 // Out of the honey, at rest and not of length 1. One of the blobs, or two where they melt together.

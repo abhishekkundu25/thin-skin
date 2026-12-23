@@ -3,6 +3,8 @@ in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uSource;
 uniform sampler2D uBloom;
+uniform vec2 uHalf;
+uniform float uDare; // the dark comes in from the sides
 
 float lumaAt(vec2 uv) { return textureLod(uSource, uv, 0.0).a; }
 
@@ -26,5 +28,8 @@ void main() {
   vec3 shine = texture(uBloom, vUv).rgb;
   // Near enough to adding light.
   c = sqrt(c * c + shine * 0.16);
+  vec2 q = (vUv * 2.0 - 1.0) * min(uHalf / min(uHalf.x, uHalf.y), vec2(1.5));
+  float dark = uDare * smoothstep(0.45, 1.45, length(q));
+  c *= mix(vec3(1.0), vec3(0.42, 0.28, 0.24), dark);
   outColor = vec4(c + grain(gl_FragCoord.xy), 1.0);
 }

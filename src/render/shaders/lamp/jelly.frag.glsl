@@ -22,6 +22,12 @@ uniform vec3 uRayY;
 uniform float uFocusZ;
 uniform float uClock;
 uniform bool uFine; // whether there is time for what is small
+uniform float uShine; // how much brighter than usual honey shows through thin skin
+uniform float uMolten; // how much light is still in honey that runs out
+uniform vec4 uFresh; // the face of the last cut at rest, where dot(xyz, p) = w
+uniform vec4 uFreshMiddle; // and how far it reaches from there
+uniform vec3 uFreshWay; // the way of the blade over it
+uniform vec4 uRun; // how far a light has run over it from -1 to 1, how strong that is, and the same for a glint around its rim
 uniform float uHair; // how many pixels wide half of the finest line is
 uniform bool uAlone; // whether nobody has drawn what is behind the first layer
 uniform vec3 uAbsorb[MEDIA]; // what a metre takes from light, and what it throws back
@@ -66,6 +72,17 @@ vec3 shineOf(float skin) {
 }
 
 #ifndef PLAIN
+// Light on the face that was just cut, on the jelly as well as on the slice, since both are the same place at rest.
+vec3 onFresh(vec3 rest, float edge) {
+  if (uRun.y + uRun.w <= 0.0 || abs(dot(uFresh.xyz, rest) - uFresh.w) > 0.03) return vec3(0.0);
+  vec3 p = (rest - uFreshMiddle.xyz) / uFreshMiddle.w;
+  float along = dot(p, uFreshWay), behind = uRun.x - along, turn = atan(dot(p, cross(uFresh.xyz, uFreshWay)), along) - uRun.z;
+  float band = (behind > 0.0 ? exp(-4.0 * behind) : exp(-90.0 * behind * behind)) * uRun.y;
+  turn = 6.2831853 * (fract(turn / 6.2831853 + 0.5) - 0.5);
+  float glint = (turn < 0.0 ? exp(2.2 * turn) : exp(-60.0 * turn * turn)) * uRun.w * edge;
+  return vec3(1.0, 0.80, 0.46) * (band * (0.22 + 1.6 * edge) + 3.2 * glint);
+}
+
 // The first bubble on a line through the honey, between two places at rest: how bright, how much it covers, how far along.
 // They stay in their places, so one sees by them how it turns.
 vec4 bubbleIn(vec3 from, vec3 to, float pixel) {
@@ -96,16 +113,67 @@ vec4 bubbleIn(vec3 from, vec3 to, float pixel) {
 }
 #endif
 
+// How honey looks from so much of it: pale gold in a thread, and deeper with every bit more.
+vec3 goldOf(vec3 dye, float thick) { return exp(-dye * (1.85 + 1.0 * thick)); }
+
 // Loose honey: glossy, clear and full of light.
 vec3 dropSeen(vec3 point, vec3 view, vec3 normal, vec3 back, float thick, int medium) {
-  vec3 dye = uAbsorb[medium], cloud = uScatter[medium], all = dye + cloud;
-  float way = 0.8 * thick + 0.25 * (1.0 - exp(-14.0 * thick));
-  vec3 inward = refract(view, normal, 1.0 / 1.4), leaving = refract(inward, -back, 1.4);
+  vec3 dye = uAbsorb[medium], inward = refract(view, normal, 1.0 / 1.4), leaving = refract(inward, -back, 1.4);
   if (leaving == vec3(0.0)) leaving = inward;
-  vec3 light = 0.5 * roomAt(-normal, 4.0) + 0.25 * roomAt(uToLamp, 4.0) + glowsAt(point);
-  vec3 body = behindIt(point, leaving, 1.5) * exp(-dye * way) + cloud / all * (1.0 - exp(-all * way)) * light;
-  float shine = fresnel(max(-dot(view, normal), 0.0), 1.45);
-  return mix(body, min(roomAt(reflect(view, normal), 1.0), vec3(12.0)), shine);
+  float across = max(-dot(view, normal), 0.0), body2 = 1.0 - exp(-7.0 * thick);
+  // The lamp stands behind it, so its upper edges are the brightest. While it is fresh it has light of its own.
+  float lit = uLamp * (0.14 + 0.60 * smoothstep(-0.2, 1.0, dot(normal, uToLamp))) + uMolten * (0.42 + 0.55 * (1.0 - across));
+  vec3 body = behindIt(point, leaving, 1.5) * exp(-dye * (thick + 0.12)) * (1.0 - 0.6 * body2) + goldOf(dye, thick) * (lit + 0.5 * luminance(glowsAt(point))) * body2;
+  return body + min(roomAt(reflect(view, normal), 0.6), vec3(12.0)) * (0.045 + fresnel(across, 1.45));
+}
+
+// Everything about the honey in a jelly on one line of sight, over what is behind it.
+vec3 honeySeen(vec3 light, vec3 view, vec3 from, vec3 to, float reach, int core, vec3 front, vec3 haze, vec3 dye, vec3 cloud, float pixel) {
+  Honey honey = meet(from, to, reach);
+  vec3 honeyDye = uAbsorb[LIQUID(core)], honeyCloud = uScatter[LIQUID(core)], amber = goldOf(honeyDye, 0.0), dir = (to - from) / max(reach, 1e-3);
+  float line = honey.beside / pixel, cover = 1.0 - smoothstep(-0.7, 0.7, line), thick = honey.leave - honey.enter, hollow = isOpen ? 1.0 : 0.0;
+  vec3 ends[2];
+  for (int i = 0; i < 2; i++) ends[i] = normalize(wallAt(from + dir * (i == 0 ? honey.enter : honey.leave)) * toRest);
+  vec3 wall = ends[0], away = ends[1];
+  if (honey.met && isOpen) {
+    vec2 left = leftIn(from, dir, honey.enter, honey.leave);
+    // Only the wall of the pocket is there, where it has run out.
+    light = mix(light, roomAt(reflect(view, wall), 1.0), 0.5 * cover * fresnel(max(-dot(view, wall), 0.0), 0.80));
+    cover *= smoothstep(0.0, 0.10, left.x);
+    thick = left.x;
+    if (left.y > honey.enter + 0.02) wall = normalize(surfaceAt(from + dir * left.y) * toRest);
+    honey.enter = max(left.y, honey.enter);
+    if (dot(wall, view) > -0.05) wall = normalize(wall - (dot(wall, view) + 0.05) * view);
+  }
+  if (cover > 0.0) {
+    // It is a lens: the farther out light meets it, the more it is bent to the middle, so the lamp stands on its head below.
+    vec3 aside = wall + away, bent = normalize(view - aside * (0.10 + 0.15 * dot(aside, aside)));
+    float across = max(-dot(view, wall), 0.0);
+    // Light that has come through all of it, and a little that it holds, most on the side away from the lamp.
+    vec3 total = honeyDye + honeyCloud, lampward = tamed(1.5 * roomAt(bent, 1.0)) + 0.25 * roomAt(bent, 4.5);
+    float gathers = smoothstep(0.10, 1.0, -dot(away, uToLamp)) + 0.8 * smoothstep(0.2, 1.0, -dot(wall, uToLamp));
+    vec3 held = honeyCloud / total * (1.0 - exp(-total * thick)) * (0.06 + 0.34 * gathers) * roomAt(uToLamp, 3.0);
+    vec3 body = lampward * exp(-honeyDye * thick) + held + 0.22 * uMolten * goldOf(honeyDye, 0.6 * thick);
+#ifndef PLAIN
+    if (uFine) {
+      vec4 bubble = bubbleIn(from + dir * honey.enter, from + dir * honey.leave, pixel * length(dir));
+      body = mix(body, body * 1.6 + bubble.x * amber * uLamp * exp(-0.5 * honeyDye * bubble.z / length(dir)), bubble.y * (1.0 - hollow));
+    }
+#endif
+    body = mix(body, roomAt(reflect(view, wall), 1.0), 0.8 * fresnel(across, isOpen ? 1.4 : 1.14));
+    // At its edge light goes astray, which is dark, and tells the edge from anything bright behind it.
+    body *= 1.0 - 0.55 * exp(-pow(honey.beside / 0.045, 2.0));
+    // The jelly in front of it takes some of its light.
+    light = mix(light, body * exp(-(dye + cloud) * honey.enter) + haze * (1.0 - exp(-cloud * honey.enter)), cover);
+  }
+  // The edge by which the hand aims shows on whatever is behind it: a bright hair just inside of it and a dark one outside.
+  float hair = line / uHair, sure = 1.0 - 0.75 * hollow;
+  light *= 1.0 - 0.58 * sure * exp(-pow(hair - 0.75, 2.0) * 2.6);
+  light += amber * uLamp * 0.46 * sure * exp(-pow(hair + 0.75, 2.0) * 2.6);
+  // Honey burns behind skin that is nearly gone. From the side one sees that in its edge, and the gap stays dark, or it would
+  // look like none.
+  vec3 burning = shineOf(front.z) + 0.8 * shineOf(front.x) * exp(-honeyDye * thick * step(honey.leave, front.y)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey));
+  return light + burning * uShine * mix(1.0, 0.24 * smoothstep(0.70, 1.0, uMolten), hollow);
 }
 
 void main() {
@@ -167,44 +235,9 @@ void main() {
       goesOn = true;
 #endif
       float reach = goesOn ? chord + 3.0 : chord;
-      vec3 end = goesOn ? frontRest.xyz + toRest * view * reach : backRest.xyz;
-      Honey honey = meet(frontRest.xyz, end, reach);
-      vec3 honeyDye = uAbsorb[LIQUID(core)], honeyCloud = uScatter[LIQUID(core)], amber = honeyCloud / max(max(honeyCloud.r, honeyCloud.g), honeyCloud.b);
-      float line = honey.beside / pixel, cover = 1.0 - smoothstep(-0.7, 0.7, line);
-      light += shineOf(back.z) * uLamp * 0.8 * (honey.met ? exp(-honeyDye * (honey.leave - honey.enter)) : vec3(1.0));
-      if (honey.met) {
-        vec3 dir = (end - frontRest.xyz) / max(reach, 1e-3), ends[2];
-        for (int i = 0; i < 2; i++) ends[i] = normalize(wallAt(frontRest.xyz + dir * (i == 0 ? honey.enter : honey.leave)) * toRest);
-        vec3 wall = ends[0], away = ends[1];
-        float thick = honey.leave - honey.enter, across = max(-dot(view, wall), 0.0);
-        // It is a lens: the farther out light meets it, the more it is bent to the middle, so the lamp stands on its head below.
-        vec3 aside = wall + away;
-        float out4 = 0.25 * dot(aside, aside);
-        vec3 bent = normalize(view - aside * (0.10 + 0.60 * out4));
-        // Light that has come through all of it, and a little that it holds, most on the side away from the lamp.
-        vec3 total = honeyDye + honeyCloud, lampward = tamed(1.5 * roomAt(bent, 1.0)) + 0.25 * roomAt(bent, 4.5);
-        float gathers = smoothstep(0.10, 1.0, -dot(away, uToLamp)) + 0.8 * smoothstep(0.2, 1.0, -dot(wall, uToLamp));
-        vec3 held = honeyCloud / total * (1.0 - exp(-total * thick)) * (0.06 + 0.34 * gathers) * roomAt(uToLamp, 3.0);
-        vec3 body = lampward * exp(-honeyDye * thick) + held;
-#ifndef PLAIN
-        if (uFine) {
-          vec4 bubble = bubbleIn(frontRest.xyz + dir * honey.enter, frontRest.xyz + dir * honey.leave, pixel * length(dir));
-          body = mix(body, body * 1.6 + bubble.x * amber * uLamp * exp(-0.5 * honeyDye * bubble.z / length(dir)), bubble.y);
-        }
-#endif
-        body = mix(body, roomAt(reflect(view, wall), 1.0), 0.8 * fresnel(across, 1.14));
-        // At its edge light goes astray, which is dark, and tells the edge from anything bright behind it.
-        body *= 1.0 - 0.55 * exp(-pow(honey.beside / 0.045, 2.0));
-        // The jelly in front of it takes some of its light.
-        vec3 veil = exp(-(dye + cloud) * honey.enter);
-        light = mix(light, body * veil + haze * (1.0 - exp(-cloud * honey.enter)), cover);
-      }
-      // The edge by which the hand aims shows on whatever is behind it: a bright hair just inside of it and a dark one outside.
-      float hair = line / uHair;
-      light *= 1.0 - 0.58 * exp(-pow(hair - 0.75, 2.0) * 2.6);
-      light += amber * uLamp * 0.42 * exp(-pow(hair + 0.75, 2.0) * 2.6);
-      // Seen from the side, the honey burns where it is nearly bare. The gap itself stays dark, or it would look like none.
-      light += (shineOf(front.z) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey))) * uLamp;
+      light = honeySeen(light, view, frontRest.xyz, goesOn ? frontRest.xyz + toRest * view * reach : backRest.xyz, reach, core, vec3(back.z, chord, front.z), haze, dye, cloud, pixel);
+      // Where the cut has opened the pocket there is no jelly to mirror anything.
+      if (isOpen && front.z <= 0.0) shine = 0.0;
     }
 
     // The lamp in a face seen from the side would hide the honey, so only the window is mirrored in full.
@@ -215,6 +248,9 @@ void main() {
     float edge = smoothstep(0.015, 0.25, turned);
     light += edge * (0.35 * roomAt(reflect(view, bevel), 3.0) + 0.10 * roomAt(uToLamp, 4.0));
     light += rim * 0.10 * roomAt(uToLamp, 4.0);
+#ifndef PLAIN
+    light += onFresh(frontRest.xyz, max(edge, rim));
+#endif
   }
   light = max(light, 0.0);
 #ifdef BEHIND

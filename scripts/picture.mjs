@@ -1,6 +1,6 @@
-// Usage: node scripts/picture.mjs <play.mjs> [--size 1280x800] [--ratio 2] [--out .builds/shots] [--port 5430] [--browser chrome|webkit]
+// Usage: node scripts/picture.mjs <play.mjs> [--size 1280x800] [--ratio 2] [--out .builds/shots] [--port 5430] [--browser chrome|webkit] [--bench] [--plain]
 // Opens the picture alone (picture.html) in a headless browser and hands it to a script, which poses jelly and takes pictures.
-// The script exports a function of { page, shoot, sheet }. See docs/picture.md.
+// The script exports a function of { page, shoot, sheet, film }. With --bench it is the real bench, with --plain the simple jelly. See docs/picture.md.
 import { createReadStream, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, resolve } from "node:path";
@@ -10,7 +10,7 @@ import { build } from "vite";
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : fallback);
 const [width, height] = option("--size", "1280x800").split("x").map(Number), ratio = Number(option("--ratio", 2)), out = resolve(option("--out", ".builds/shots"));
-const port = Number(option("--port", 5430)), kind = option("--browser", "chrome"), entry = option("--page", "picture.html");
+const port = Number(option("--port", 5430)), kind = option("--browser", "chrome"), entry = "picture.html", asked = ["bench", "plain"].filter((name) => args.includes(`--${name}`)).join("&");
 const root = resolve(import.meta.dirname, ".."), folder = join(root, ".builds/picture/site");
 const { default: play } = await import(resolve(args[0]));
 
@@ -33,7 +33,7 @@ try {
     const text = message.text().slice(0, 3000);
     if (["error", "warning"].includes(message.type()) && !said.has(text)) said.add(text), console.log(text);
   });
-  await page.goto(`http://localhost:${port}/${entry}`);
+  await page.goto(`http://localhost:${port}/${entry}?${asked}`);
   await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
   await page.evaluate(() => window.ready);
   mkdirSync(out, { recursive: true });
@@ -45,7 +45,25 @@ try {
     await board.screenshot({ path: join(out, `${name}.png`), fullPage: true });
     await board.close();
   };
-  await play({ page, width, height, ratio, out, sheet, shoot: (name, options = {}) => page.screenshot({ ...(name && { path: join(out, `${name}.png`) }), ...options }) });
+  /**
+   * Plays frames on the real bench. `at` returns what is done before each: { commands, strokes, told, dt }, where `told` is what
+   * the rules would say. Pictures of the frames in `shots` go into one sheet. Returns all events.
+   */
+  const film = async (name, frames, at, shots, { clip, ...options } = {}) => {
+    const events = [], taken = [];
+    for (let frame = 0; frame < frames; frame++) {
+      events.push(...(await page.evaluate(([{ commands = [], strokes = [], told = [], dt = 1 / 60 }]) => new Promise((done) => requestAnimationFrame(() => {
+        for (const command of commands) window.bench.do(command);
+        for (const [phase, spot] of strokes) window.page.stroke(phase, spot);
+        const events = window.frame(dt, told);
+        setTimeout(() => done([...events]), 4);
+      })), [at(frame, events) ?? {}])).map((event) => ({ frame, ...event })));
+      if (shots.includes(frame)) taken.push({ label: String(frame), data: await page.screenshot({ scale: "css", ...(clip && { clip }) }) });
+    }
+    if (taken.length) await sheet(name, taken, options);
+    return events;
+  };
+  await play({ page, width, height, ratio, out, sheet, film, shoot: (name, options = {}) => page.screenshot({ ...(name && { path: join(out, `${name}.png`) }), ...options }) });
 } finally {
   await browser.close();
   server.close();

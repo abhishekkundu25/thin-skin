@@ -10,14 +10,16 @@ uniform vec2 uDrift;
 uniform float uClock;
 uniform float uDust; // seconds as the bench has them, so that dust hangs still when time does
 uniform float uLamp;
+uniform float uDare;
+uniform vec3 uFlood;
 float hash(float n) { return fract(sin(n * 91.345 + 3.7) * 47453.5453); }
 
 // Colours of stones, most of them warm.
 vec3 stone(float n) {
-  if (n < 0.62) return mix(vec3(1.0, 0.40, 0.08), vec3(1.0, 0.70, 0.34), n / 0.62);
-  if (n < 0.76) return vec3(0.10, 0.62, 0.40);
-  if (n < 0.88) return vec3(0.95, 0.12, 0.16);
-  return vec3(0.22, 0.42, 1.0);
+  if (n < 0.74) return mix(vec3(1.0, 0.38, 0.07), vec3(1.0, 0.72, 0.38), n / 0.74);
+  if (n < 0.86) return vec3(0.12, 0.52, 0.36);
+  if (n < 0.95) return vec3(0.85, 0.14, 0.14);
+  return vec3(0.30, 0.42, 0.80);
 }
 
 void main() {
@@ -31,7 +33,7 @@ void main() {
     at -= uDrift * vec2(mix(0.010, 0.055, near), 0.006);
     size = mix(0.010, 0.062, near) * mix(0.75, 1.3, hash(id + 0.77));
     float lit = 0.22 + 0.9 * exp(-1.6 * (at.x - LAMP_AT.x) * (at.x - LAMP_AT.x)), twinkle = 0.72 + 0.28 * sin(uClock * mix(0.4, 1.3, hash(id + 0.2)) + 40.0 * deep + 9.0 * uDrift.x);
-    vLight = stone(hash(id + 0.9)) * lit * twinkle * mix(0.42, 0.030, sqrt(near)) * (0.25 + 0.75 * uLamp);
+    vLight = stone(hash(id + 0.9)) * lit * twinkle * mix(0.34, 0.017, sqrt(near)) * (0.25 + 0.75 * uLamp);
     vRound = 1.0;
   } else if (gl_InstanceID < JEWELS + LIGHTS) {
     float deep = hash(id + 0.31), side = hash(id + 0.13) < 0.5 ? -1.0 : 1.0;
@@ -53,6 +55,8 @@ void main() {
     vLight = vec3(1.0, 0.60, 0.26) * (0.05 + 0.75 * exp(-3.4 * dot(lamp, lamp))) * uLamp * 7.0e-5 / (size * size + 7.0e-5) * (0.75 + 0.25 * sin(1.7 * uDust * slow + 40.0 * deep));
     vRound = 0.0;
   }
+  if (vRound < 0.5) vLight += uFlood * 0.10 * 7.0e-5 / (size * size + 7.0e-5);
+  at *= 1.0 + 0.07 * uDare;
   vAt = corner;
   gl_Position = vec4((at + corner * size) / vec2(wide, 1.0), 0.0, 1.0);
 }
