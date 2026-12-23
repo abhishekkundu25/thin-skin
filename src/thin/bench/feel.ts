@@ -58,11 +58,11 @@ export const FINGER = 0.25;
 export const THIN = 0.35;
 
 /**
- * The honey was hit. The rules slow time down then, so all of this is over in half a second. The skin around the wound comes
- * off, to a part of the honey that is as deep as `deeper` says, and its halves fly to both sides. What the blade has cut off is
- * the `lid`, which goes that much faster than a slice. In the first `presses`
- * seconds honey is pressed out, up to `press` metres in a second faster. The jelly turns its wound towards the eye and down
- * (`shows`), hangs by its upper half and `sags`, is only so `soft` and held with so much `force`, and falls after `holds` seconds.
+ * The honey was hit. The rules slow time down about four times then, so half a second here lasts for two real ones. What the
+ * blade has cut off is the `lid`, which goes that much faster than a slice. The skin around the wound comes off, to a part of
+ * the honey that is as deep as `deeper` says, and its halves fly to both sides. In the first `presses` seconds honey is pressed
+ * out, by up to `press` metres in a second. The jelly turns its wound towards the eye and down (`shows`), hangs by its upper
+ * half and `sags`, is only so `soft` and held with so much `force`, and falls after `holds` seconds.
  */
 export const BURST = {
   deeper: 0.2, rough: 0.09, lid: 9, torn: { fling: 9, opens: 14, along: 9 },

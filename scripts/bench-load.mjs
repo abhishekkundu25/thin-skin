@@ -1,7 +1,8 @@
 // Usage: node scripts/bench-load.mjs [--seconds 24] [--slow 1] [--size 1440x900] [--ratio 2] [--port 5412] [--profile [--heavy 6]] [--no-build]
 // Plays the bench as a game would, in the built page and paced by the screen: jellies come, are shaved every half second, kept,
-// and every third one bursts in slow motion. Tells what a frame costs, in milliseconds of script on the main thread. --slow 4 slows the
-// page and its workers four times.
+// and every third one bursts in slow motion. Tells what a frame costs, in milliseconds of script on the main thread. --slow 4
+// slows the page and its workers four times. The last row is a piece of work that is always the same: a processor with little to
+// do goes over to a slow clock, and only runs in which that row is alike can be compared.
 import { createReadStream, existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, resolve } from "node:path";
@@ -60,6 +61,13 @@ function play(seconds) {
     return start;
   }
   const mark = markOfTheLoad();
+  let sum = 0;
+  /** Always the same, and short enough not to wake up a processor that has little to do. */
+  const work = () => {
+    const start = performance.now();
+    for (let i = 0; i < 1e4; i++) sum = (sum * 48271 + i) % 2147483647;
+    return performance.now() - start;
+  };
   return new Promise((done) => {
     const tick = (now) => {
       began ||= now;
@@ -85,7 +93,7 @@ function play(seconds) {
       const end = performance.now();
       for (const { kind } of events) if (kind === "shave" || kind === "burst") what = kind;
       const report = bench.liquids.latest?.report;
-      frames.push({ start, script: end - start, step: stepped - start, draw: end - stepped, gap: now - last, what, solving: (report?.solving ?? 0) + (report?.drawing ?? 0), drops: report?.count ?? 0, lag: bench.liquids.lag * 1000 });
+      frames.push({ start, script: end - start, step: stepped - start, draw: end - stepped, gap: now - last, what, solving: (report?.solving ?? 0) + (report?.drawing ?? 0), drops: report?.count ?? 0, lag: bench.liquids.lag * 1000, work: work() });
       last = now;
       if (time > seconds) done([mark, frames.slice(1)]);
       else requestAnimationFrame(tick);
@@ -119,7 +127,7 @@ const row = (list) => (list.length ? { frames: list.length, mean: +mean(list).to
 const of = (name, what) => frames.filter((frame) => what === undefined || frame.what === what).map((frame) => frame[name]), pouring = frames.filter(({ drops }) => drops > 50);
 console.table({
   "script, all frames": row(of("script")), "of that the bench": row(of("step")), "of that drawing": row(of("draw")), "a jelly comes": row(of("script", "hang")), "a slice comes off": row(of("script", "shave")), "it bursts": row(of("script", "burst")),
-  "honey pours, script": row(pouring.map(({ script }) => script)), "honey pours, on its thread": row(pouring.map(({ solving }) => solving)), "honey older than the jelly": row(pouring.map(({ lag }) => lag)), "from one frame to the next": row(of("gap")),
+  "honey pours, script": row(pouring.map(({ script }) => script)), "honey pours, on its thread": row(pouring.map(({ solving }) => solving)), "honey older than the jelly": row(pouring.map(({ lag }) => lag)), "from one frame to the next": row(of("gap")), "the same work each time": row(of("work")),
 });
 console.log(`slow ${slow}: ${frames.length} frames in ${seconds} s, ${of("script").filter((ms) => ms > 16.7).length} with more script than fits, ${of("gap").filter((ms) => ms > 25).length} that came late, most particles ${Math.max(...of("drops"))}`);
 if (profile) {
