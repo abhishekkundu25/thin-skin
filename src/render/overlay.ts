@@ -84,10 +84,10 @@ export class Overlay {
   private until = 0;
   private benchUntil = 0;
 
-  /** `front` is the nearest face of the jelly for each pixel: the goal is only drawn in jelly. */
-  constructor(half: THREE.Vector2, front: THREE.Texture) {
+  /** `seen` tells which jelly is the nearest for each pixel, and `hanging` which one hangs there. The goal is only drawn in that. */
+  constructor(half: THREE.Vector2, seen: THREE.Texture, hanging: THREE.IUniform<number>) {
     this.uniforms = {
-      uHalf: { value: half }, uTime: { value: 0 }, uBenchTime: { value: 0 }, uPoint: { value: 0.01 }, uFront: { value: front },
+      uHalf: { value: half }, uTime: { value: 0 }, uBenchTime: { value: 0 }, uPoint: { value: 0.01 }, uFrontRest: { value: seen }, uFaceCore: hanging,
       uAim: { value: this.aim }, uReached: { value: 0 }, uAimed: { value: 0 }, uTrail: { value: 1 }, uGoal: { value: 0 }, uMet: { value: 0 },
     };
     const over = { uniforms: this.uniforms, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false, side: THREE.DoubleSide } as const;

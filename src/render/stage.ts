@@ -252,7 +252,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
   Object.assign(bloomUp.material, add);
   const develop = new ScreenPass(developFragment, { uSource: { value: picture.texture }, uBloom: { value: bloom[0]!.texture }, uDare: shared.uDare, uHalf: shared.uHalf });
-  const overlay = new Overlay(half, layers[0]!.front.textures[0]!);
+  const overlay = new Overlay(half, layers[0]!.front.textures[1]!, shared.uFaceCore);
 
   function resize(width: number, height: number, wantedRatio: number): void {
     screen = [width, height, wantedRatio];
