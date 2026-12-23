@@ -50,6 +50,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
 
   const worth = (skin: number) => (tuning.worth * grip) / (skin + tuning.least * grip);
   const learns = () => records.runs === 0 && tally.kept === 0;
+  /** How far the ring is closed that says how thin a jelly is all around. */
+  const ringOf = (bare: number) => Math.min(1, bare / (tuning.peeled - tuning.wide * grip)) ** tuning.evenly;
 
   function hang(): void {
     const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs === 0), id = ++ids;
@@ -93,10 +95,10 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     hanging.at = at;
     heat += counts ? tuning.heat.cut : tuning.heat.rough;
     tally = { ...tally, cuts: tally.cuts + 1 };
-    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null;
-    events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need });
+    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null, ring = ringOf(event.bare);
+    events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need, ring });
     events.push({ kind: "dare", level: stake(hanging) });
-    if (event.bare >= tuning.peeled - tuning.wide * grip && hanging.pot > 0) keepIt(true);
+    if (ring === 1) keepIt(true);
   }
 
   function keepIt(peeled: boolean): void {

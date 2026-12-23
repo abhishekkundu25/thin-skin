@@ -5,6 +5,8 @@ import { tubeLine } from "./tubes";
 
 /** Seconds for which the button is quiet while a number says what to do. */
 const QUIET = 1.7;
+/** Pixels of a phone between the button and the ring around it. */
+const AROUND = 6;
 
 /** The button below, which is the pot: dark glass that says what to do while there is nothing to keep, and full of honey when there is. */
 export class Pot {
@@ -14,24 +16,50 @@ export class Pot {
   private readonly times: HTMLElement;
   private readonly worth: HTMLElement;
   private readonly inside: HTMLElement;
+  private readonly rings: SVGSVGElement;
   private many = 1;
   private can = false;
   private quiet = 0;
 
   constructor(parent: Element, onKeep: () => void) {
-    this.button = add(parent, "pot", "button", `<span class="glass"></span><span class="gold"></span><span class="told"></span><span class="inside"><b>Keep</b></span>`);
+    this.button = add(parent, "pot", "button", `<span class="glass"></span><span class="gold"></span><svg class="ring" aria-hidden="true"><path/><path class="glow"/><path class="full"/></svg><span class="told"></span><span class="inside"><b>Keep</b></span>`);
     this.button.type = "button";
     this.button.onclick = onKeep;
     this.told = this.button.querySelector(".told")!;
     this.inside = this.button.querySelector(".inside")!;
+    this.rings = this.button.querySelector("svg")!;
     this.value = new Digits(this.inside, "value", "ink", "left");
     this.times = add(parent, "times", "span", "<small>next cut</small><b></b>");
     this.worth = this.times.querySelector("b")!;
   }
 
+  /** The button has another size. The ring begins below it, goes up on both sides, and closes in the middle above. */
+  fit(zoom: number): void {
+    const { offsetWidth: w, offsetHeight: h } = this.button, far = AROUND * zoom, r = h / 2 + far, side = w / 2 - h / 2;
+    const way = `M${w / 2} ${h + far}h${-side}a${r} ${r} 0 0 1 0 ${-2 * r}h${2 * side}a${r} ${r} 0 0 1 0 ${2 * r}z`;
+    for (const path of this.rings.children) {
+      path.setAttribute("d", way);
+      path.setAttribute("pathLength", "100");
+    }
+  }
+
+  /** How far the ring is closed, 0 to 1. When it closes the jelly is thin all around, and peeled. */
+  close(much: number): void {
+    const half = 50 * much;
+    this.rings.style.strokeDasharray = `${half} ${100 - 2 * half} ${half} 0`;
+    this.rings.classList.toggle("shown", much > 0);
+    this.rings.classList.toggle("closed", much === 1);
+  }
+
+  /** It is told what the ring is for. */
+  flash(): void {
+    play(this.rings, isCalm() ? [{ opacity: 0.3 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0.2, offset: 0.2 }, { opacity: 1, offset: 0.4 }, { opacity: 0.2, offset: 0.6 }, { opacity: 1 }], { duration: 1100 });
+  }
+
   /** A new jelly: nothing is in it. `order` is what to do. */
   open(order: string, times: number): void {
     this.value.set(0);
+    this.close(0);
     this.can = false;
     this.button.classList.remove("can");
     this.order(order);

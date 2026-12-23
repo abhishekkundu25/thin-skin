@@ -44,6 +44,8 @@ export interface Nerve {
   readonly safe: number;
   /** Keeps a jelly after so many cuts that counted. */
   readonly cuts: number;
+  /** But goes on after that when the ring is closed so far already. */
+  readonly ring?: number;
   /** Keeps it before that when the line is nearer than so many times what the hand is off by. */
   readonly tight: number;
   /** Always cuts at the same side of the picture. */
@@ -59,6 +61,8 @@ export const NERVES = {
   daring: DARING,
   late: { ...DARING, cuts: 7 },
   never: { ...DARING, cuts: Infinity },
+  /** Looks at the ring around the pot, and wants to close it when that is near. */
+  reader: { ...DARING, cuts: 5, ring: 0.75 },
   /** Always the smallest cut that counts, as long as the line is not too near. */
   smallest: { ...DARING, inside: 0.93, safe: Infinity, cuts: Infinity, tight: 2 },
   /** Cuts outside of the line from fear, gets inside of it by mistake, and is glad to keep that. */
@@ -94,7 +98,7 @@ const SIDES = 20, SLICE = 0.8;
 
 /** `pixels` is how many of them a metre of the bench has. */
 export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Random): Player {
-  let need = 0, cuts = 0, can = false, rests = hand.look, waited = 0;
+  let need = 0, cuts = 0, ring = 0, can = false, rests = hand.look, waited = 0;
   let stroke: { from: Spot; to: Spot; long: number; time: number } | null = null;
 
   /** What a line is off by where it touches the honey, in millimetres. That is between its two ends. */
@@ -139,10 +143,11 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
     hear(events) {
       for (const event of events) {
         if (event.kind === "goal") {
-          [need, cuts, can] = [event.need, 0, false];
+          [need, cuts, ring, can] = [event.need, 0, 0, false];
           rests = hand.look * dice.between(0.8, 1.2);
         } else if (event.kind === "pot") {
           need = event.need!;
+          ring = event.ring!;
           can = event.can;
           if (event.gain) cuts++;
         }
@@ -161,7 +166,7 @@ export function createPlayer(hand: Hand, nerve: Nerve, pixels: number, dice: Ran
       }
       if (!bench.hanging || bench.hanging.burst || bench.hanging.age < 0.35 || (rests -= dt) > 0) return false;
       // Nothing is left to cut, or it is enough.
-      if (can && (cuts >= nerve.cuts || need < nerve.tight * wrong(speedFor()) || waited > 3)) return true;
+      if (can && ((cuts >= nerve.cuts && ring < (nerve.ring ?? 1)) || need < nerve.tight * wrong(speedFor()) || waited > 3)) return true;
       plan(bench);
       return false;
     },

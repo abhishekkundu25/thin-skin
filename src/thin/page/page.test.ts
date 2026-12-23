@@ -76,6 +76,14 @@ test("every text says what to do, in a sentence for who is new, and in a word fo
   expect(help.end({ deep: 0.42, lost: 0, score: 1000 })).toEqual(["0.42 mm farther out next time"]);
 });
 
+test("twice it is told what the ring is for, once it is half closed, and that is all there is to read then", () => {
+  const help = new Help(() => 10), told = (ring: number) => help.counts(0.3, "thin as silk", ring);
+  expect(told(0.4)).toMatchObject({ below: "thin as silk" });
+  expect(told(0.6)).toMatchObject({ below: "cut every side thin: pot ×1.5", isRing: true });
+  expect(told(1).below).toBe("thin as silk");
+  expect([told(0.7).below, told(0.8).below]).toEqual(["cut every side thin: pot ×1.5", "thin as silk"]);
+});
+
 test("help comes back when somebody fails at the same thing twice, and goes again", () => {
   const help = new Help(() => 10), below = () => help.tooThick(5, 4).below;
   expect([below(), below(), help.order(4)]).toEqual(["closer", "closer to the honey", "Cut inside the dashed line"]);

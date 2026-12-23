@@ -241,13 +241,16 @@ body {
   text-shadow: 0 1px 12px rgb(20 8 0 / 0.75);
   opacity: 0;
 }
-[data-shape="wide"] .hud .word {
-  --s: calc(0.6px * var(--k));
-  top: 15%;
+/* Beside the jelly where there is no room above it, because the next one comes while one still reads. */
+:is([data-shape="wide"], [data-shape="low"]) .hud .word {
+  --s: min(0.036vw, 0.5px * var(--k));
+  left: 71%;
+  right: 1%;
+  top: 34%;
+  font-size: calc(18px * var(--k));
 }
 [data-shape="low"] .hud .word {
-  --s: min(0.06vw, 0.45px);
-  top: 18%;
+  font-size: 16px;
 }
 
 /* The pot: dark glass, and honey when there is something to keep. */
@@ -281,6 +284,38 @@ body {
 }
 .pot.can .gold {
   opacity: 1;
+}
+/* How far it is to a jelly that is thin all around. */
+.pot .ring {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: butt;
+  stroke-dasharray: 0 100 0 0;
+  opacity: 0;
+  transition: opacity 0.25s, stroke-dasharray 0.4s ease-out;
+}
+.pot .ring.shown {
+  opacity: 1;
+}
+.ring path {
+  stroke: rgb(255 226 188 / 0.2);
+  stroke-width: calc(2px * var(--k));
+  stroke-dasharray: none;
+}
+.ring .full {
+  stroke: #ffe39a;
+  stroke-width: calc(3px * var(--k));
+  stroke-dasharray: inherit;
+}
+.ring .glow {
+  stroke: rgb(255 170 40 / 0.35);
+  stroke-width: calc(9px * var(--k));
+  stroke-dasharray: inherit;
+}
+.ring.closed .full {
+  stroke: #fffdf4;
 }
 .pot .told,
 .pot .inside {

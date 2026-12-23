@@ -3,6 +3,7 @@
  * and none only judges. See docs/page.md for the list of all of them.
  */
 import type { Best, Tally } from "../rules/records.ts";
+import { TUNING } from "../rules/tuning.ts";
 
 /** Tenths of a millimetre, and hundredths where it gets exciting. Nothing that is there is told as nothing. */
 export const inMillimetres = (skin: number): string => (skin < 0.995 ? Math.max(0.01, skin).toFixed(2) : skin.toFixed(1));
@@ -14,14 +15,18 @@ export interface Say {
   readonly above: string;
   readonly millimetres: number;
   readonly below: string;
+  /** Whether it is about the ring around the pot. */
+  readonly isRing?: boolean;
 }
 
 /** Millimetres. There is hardly more jelly than this over the honey anywhere but in a corner, so any slice will do. */
 const THICK = 9;
 /** Runs after which one knows the game, and after how many times in a row the same thing counts as not understood. */
 const KNOWS = 3, AGAIN = 2;
-/** So often a newcomer is told what a good cut is for. */
+/** So often a newcomer is told what a good cut is for, and what the ring around the pot. */
 const TOLD = 2;
+/** How far that is closed when it is told. */
+const HALF = 0.5;
 /** The part of the record from which one wants to know how much was missing. */
 const CLOSE = 0.5;
 
@@ -46,6 +51,7 @@ export function verdict({ score, lost }: Pick<Tally, "score" | "lost">, { score:
 export class Help {
   private thick = 0;
   private good = 0;
+  private rings = 0;
   /** Runs in a row at the end of which more was spilled than kept. */
   private spilled = 0;
 
@@ -59,10 +65,14 @@ export class Help {
     return this.isNew || this.thick >= AGAIN;
   }
 
-  /** After a cut that counts. `word` is what the rules call its skin. */
-  counts(skin: number, word: string | null): Say {
+  /** After a cut that counts. `word` is what the rules call its skin, and `ring` how far the ring is closed. */
+  counts(skin: number, word: string | null, ring = 0): Say {
     this.thick = 0;
     this.good++;
+    if (ring >= HALF && ring < 1 && this.rings < TOLD) {
+      this.rings++;
+      return { above: "", millimetres: skin, below: `cut every side thin: pot ×${TUNING.prize}`, isRing: true };
+    }
     return { above: "", millimetres: skin, below: word ?? (this.isNew && this.good <= TOLD ? "thinner pays more" : "") };
   }
 

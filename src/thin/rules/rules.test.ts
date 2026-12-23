@@ -136,6 +136,26 @@ describe("keeping", () => {
   });
 });
 
+describe("the ring", () => {
+  it("grows by about as much with every cut, and closes when the jelly is peeled", () => {
+    // As much of the honey as a good hand bares with one cut after the other on a computer.
+    const one = table(), rings = [0.05, 0.12, 0.19, 0.25, 0.32, 0.4, 0.49].map((bare) => one.cut(0.5, { bare }).ring!), steps = rings.map((ring, i) => ring - (rings[i - 1] ?? 0));
+    for (const step of steps) expect(step).toBeGreaterThan(0.08), expect(step).toBeLessThan(0.27);
+    expect(rings.at(-1)!).toBeLessThan(1);
+    expect(one.all("kept")).toEqual([]);
+    expect(one.cut(0.5, { bare: 0.52 }).ring).toBe(1);
+    expect(one.last("kept")).toMatchObject({ peeled: true });
+  });
+
+  it("closes sooner for a thumb, which cannot cut as thin", () => {
+    const thumb = table();
+    thumb.game.start(7, HALF, gripOf(48, true));
+    thumb.step();
+    expect(thumb.cut(3, { bare: 0.12 }).ring).toBeGreaterThan(1.3 * table().cut(3, { bare: 0.12 }).ring!);
+    expect(thumb.cut(3, { bare: 0.26 }).ring).toBe(1);
+  });
+});
+
 describe("a burst", () => {
   it("costs the pot and ends the run, but not what was kept", () => {
     const one = table();

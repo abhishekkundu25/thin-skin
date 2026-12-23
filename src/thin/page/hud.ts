@@ -37,8 +37,8 @@ export class Hud {
   private shave: Extract<GameEvent, { kind: "shave" }> | null = null;
   private burst: Extract<GameEvent, { kind: "burst" }> | null = null;
   private area: Area = { left: 0, right: 0, top: 0, bottom: 0 };
-  /** What is on its way to the pot, and the seconds until it is there. */
-  private coming: { pot: number; wait: number } | null = null;
+  /** What is on its way to the pot and to its ring, and the seconds until it is there. */
+  private coming: { pot: number; ring: number; wait: number } | null = null;
   private isBest = false;
   /** The thinnest skin of the jelly at hand, and how thin a cut has to be to count. */
   private thinnest = Infinity;
@@ -124,7 +124,7 @@ export class Hud {
 
   frame(dt: number): void {
     if (this.coming && (this.coming.wait -= dt) <= 0) {
-      this.pot.fill(this.coming.pot);
+      this.fill(this.coming);
       this.coming = null;
       // Who has never kept one may not know that one can.
       this.pot.call(this.records.runs === 0 && !this.hasKept);
@@ -137,7 +137,8 @@ export class Hud {
   /** The window has another size: where numbers may stand is between the score and the pot. */
   fit(): void {
     const low = shapeOf(innerWidth, innerHeight) === "low", line = this.best.getBoundingClientRect(), pot = this.pot.button.getBoundingClientRect();
-    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 38 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 4 };
+    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 38 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 12 };
+    this.pot.fit(zoomOf(innerWidth, innerHeight));
   }
 
   private get room(): { width: number; height: number } {
@@ -158,8 +159,8 @@ export class Hud {
     this.tag.show(said, skin, tone, from, out, this.area, jelly, zoomOf(innerWidth, innerHeight));
   }
 
-  private count({ gain, pot, times, skin, word, need = 0 }: Extract<GameEvent, { kind: "pot" }>): void {
-    const { shave, help } = this, said = gain ? help.counts(skin, word) : help.tooThick(skin, need);
+  private count({ gain, pot, times, skin, word, need = 0, ring = 0 }: Extract<GameEvent, { kind: "pot" }>): void {
+    const { shave, help } = this, said = gain ? help.counts(skin, word, ring) : help.tooThick(skin, need);
     this.need = need;
     if (shave) {
       const { at, from, to } = shave, dx = to.x - from.x, dy = to.y - from.y, side = Math.sign(from.x * dy - from.y * dx) || 1;
@@ -175,11 +176,15 @@ export class Hud {
     }
     this.shave = null;
     this.pot.multiply(times, gain === 0);
-    // The number says already what to do.
-    if (!gain) return this.pot.order(help.order(need), true);
+    if (said.isRing) this.pot.flash();
+    if (!gain) {
+      this.pot.close(ring);
+      // The number says already what to do.
+      return this.pot.order(help.order(need), true);
+    }
     // That was done. What is in the pot now comes with the gain.
     this.pot.order("");
-    this.fly(gain, pot);
+    this.fly(gain, pot, ring);
     this.thinnest = Math.min(this.thinnest, skin);
     // As long as it is true, which is until the jelly is gone.
     const told = stakes({ score: this.score.value, pot, skin: this.thinnest }, this.records.best);
@@ -187,9 +192,9 @@ export class Hud {
   }
 
   /** What a cut has brought goes from its number to the pot. */
-  private fly(gain: number, pot: number): void {
+  private fly(gain: number, pot: number, ring: number): void {
     const { gain: board, tag: { at } } = this, zoom = zoomOf(innerWidth, innerHeight), to = this.write(`+${gain}`, "honey"), all = READ + FLY;
-    if (this.coming) this.pot.fill(this.coming.pot);
+    if (this.coming) this.fill(this.coming);
     // Below the number, or beside it where the jelly or the end of the picture is below.
     const isAside = at.y < this.pixels({ x: 0, y: this.box.y }).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 118 : -118;
     const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x, y: at.y + 66 * zoom };
@@ -198,7 +203,12 @@ export class Hud {
       { transform: place(from, 0.6), opacity: 0 }, { transform: place(from, 1), opacity: 1, offset: 90 / all }, { transform: place(from, 1), opacity: 1, offset: READ / all, easing: "ease-in" },
       { transform: place(bend, 0.95), opacity: 1, offset: (READ + 0.62 * FLY) / all }, { transform: place(to, 0.6), opacity: 0.2 },
     ], { duration: all });
-    this.coming = { pot, wait: all / 1000 };
+    this.coming = { pot, ring, wait: all / 1000 };
+  }
+
+  private fill({ pot, ring }: { readonly pot: number; readonly ring: number }): void {
+    this.pot.fill(pot);
+    this.pot.close(ring);
   }
 
   private keep({ gain, score, peeled }: Extract<GameEvent, { kind: "kept" }>): void {
@@ -207,6 +217,8 @@ export class Hud {
     this.plain();
     this.tag.leave();
     this.pot.empty();
+    // Closed, it can be seen for as long as the peeled jelly hangs there.
+    this.pot.close(peeled ? 1 : 0);
     // A thread of honey is drawn up from the pot to the score, and lets go below.
     if (!isCalm()) play(this.thread, [{ transform: "translateY(100%) scaleY(0)" }, { transform: "none", offset: 0.45, easing: "ease-out" }, { transform: "scaleY(0)" }], { duration: 460 });
     this.score.roll(score, 0.5);
@@ -225,6 +237,7 @@ export class Hud {
   private spill(pot: number): void {
     this.coming = null;
     this.pot.empty();
+    this.pot.close(0);
     if (!pot || isCalm()) return;
     const zoom = zoomOf(innerWidth, innerHeight), { x, y } = this.write(number(pot).replace("\u2009", ""), "red"), away = innerHeight - y + HIGH * zoom;
     play(this.gain, Array.from({ length: 13 }, (_, i): Keyframe => {

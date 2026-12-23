@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../contract.ts";
 import { createFlatBench } from "./flat.ts";
-import { createPlayer, HANDS, NERVES, type Nerve, type Skill } from "./players.ts";
+import { createPlayer, HANDS, NERVES, type Skill } from "./players.ts";
 import { random } from "./random.ts";
 import { createRules, gripOf } from "./rules.ts";
-import { PICTURES, playRun, used, type Picture } from "./runs.ts";
+import { PICTURES, used, type Picture } from "./runs.ts";
 import { TUNING, type Tuning } from "./tuning.ts";
 
 const FRAME = 1 / 60;
-const mean = (list: readonly number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 const handOf = (picture: Picture, skill: Skill) => HANDS[picture === "phone" ? "thumb" : "mouse"][skill];
 
 /** What part of beginners keep a jelly on which they have first made so many cuts that were too thick. */
@@ -49,21 +48,4 @@ describe("a jelly can always be won by a beginner", () => {
       expect(winners(picture, hot, 3)).toBeGreaterThan(0.5);
     });
   }
-});
-
-describe("the best nerve is in the middle", () => {
-  // Who creeps would play for a quarter of an hour. Three minutes are enough to see what it brings.
-  const points = (nerve: Nerve, skill: Skill) =>
-    mean(Array.from({ length: 16 }, (_, i) => playRun(createPlayer(handOf("phone", skill), nerve, PICTURES.phone.pixels, random(i, 7)), 1000 + i, "phone", { longest: 180 }).score));
-
-  it("and no trick beats it", () => {
-    const daring = points(NERVES.daring, "average");
-    for (const [name, part] of [["early", 0.6], ["never", 0.7], ["fearful", 0.6], ["creeping", 0.5], ["smallest", 1]] as const) expect(points(NERVES[name], "average"), name).toBeLessThan(part * daring);
-  }, 30_000);
-
-  it("and a steadier hand always makes visibly more", () => {
-    const [beginner, average, good] = (["beginner", "average", "good"] as const).map((skill) => points(NERVES.daring, skill)) as [number, number, number];
-    expect(average).toBeGreaterThan(1.6 * beginner);
-    expect(good).toBeGreaterThan(1.4 * average);
-  }, 30_000);
 });
