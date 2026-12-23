@@ -3,8 +3,9 @@ import { CORES, coreField } from "../geometry/core";
 import type { Pose } from "../liquid/pocket";
 import type { Interior } from "./stage";
 
-/** Points on each part of the honey, and directions around it in which it is known how far it reaches. */
-const POINTS = 420;
+/** Points on each part of the honey, and more on one that is a ring. */
+const POINTS = 420, ON_RING = 1300;
+/** Directions around it in which it is known how far it reaches. */
 export const WAYS = 90;
 /** Everything that is seen lies on the plane of the blade as it looks from the eye. */
 const near = (eye: number, z: number): number => eye / (eye - z);
@@ -16,13 +17,14 @@ export function honeyPoints(mould: MouldId): Float32Array {
   const before = known.get(mould);
   if (before) return before;
   const field = coreField(CORES[mould]), found: number[] = [], e = 1e-3;
-  for (const { at, radii, major = 0 } of CORES[mould])
-    for (let i = 0; i < POINTS; i++) {
+  for (const { at, radii, major = 0 } of CORES[mould]) {
+    const count = major > 0 ? ON_RING : POINTS;
+    for (let i = 0; i < count; i++) {
       // Even steps in height and golden ones around it.
-      const up = 1 - (2 * i + 1) / POINTS, turn = 2.39996 * i, out = Math.sqrt(1 - up * up);
+      const up = 1 - (2 * i + 1) / count, turn = 2.39996 * i, out = Math.sqrt(1 - up * up);
       let x: number, y: number, z: number;
       if (major > 0) {
-        const wide = major + radii[0] * Math.cos(2 * Math.PI * ((i * 0.618034) % 1)), around = (2 * Math.PI * i) / POINTS;
+        const wide = major + radii[0] * Math.cos(2 * Math.PI * ((i * 0.618034) % 1)), around = (2 * Math.PI * i) / count;
         [x, y, z] = [wide * Math.cos(around), at[1] + radii[1] * Math.sin(2 * Math.PI * ((i * 0.618034) % 1)), wide * Math.sin(around)];
       } else [x, y, z] = [at[0] + radii[0] * out * Math.cos(turn), at[1] + radii[1] * up, at[2] + radii[2] * out * Math.sin(turn)];
       if (field(x, y, z) < -0.03) continue;
@@ -34,6 +36,7 @@ export function honeyPoints(mould: MouldId): Float32Array {
       }
       found.push(x, y, z);
     }
+  }
   const packed = Float32Array.from(found);
   known.set(mould, packed);
   return packed;

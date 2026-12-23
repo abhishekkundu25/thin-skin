@@ -160,12 +160,12 @@ Honey meet(float reach) {
   for (int i = 0; i < MARCH; i++) {
     vec3 rest = restAt(t);
     float d = coreAt(rest) * scale;
-    if (isLast) {
+    bool isIn = honey.met;
+    if (isIn && d < honey.beside) {
       honey.beside = d;
       honey.near = rest;
-      break;
     }
-    bool isIn = honey.met;
+    if (isLast) break;
     if (isIn ? d > -touch : d < touch) {
       // Between this point and the one before.
       float at = before == NOWHERE ? t : mix(last, t, clamp(before / (before - d), 0.0, 1.0));
@@ -173,6 +173,7 @@ Honey meet(float reach) {
       else {
         honey.met = true;
         honey.enter = at;
+        honey.beside = 0.0;
         end = reach;
       }
       isLast = isIn;
@@ -195,7 +196,7 @@ Honey meet(float reach) {
       }
     }
     if (isLast || (t >= end && honey.met)) {
-      // Once more in the middle of its way through, where it is deepest.
+      // Once more in the middle of its way through, where it is deepest if the honey is round there.
       if (!isLast) honey.leave = end;
       isLast = true;
       t = 0.5 * (honey.enter + honey.leave);

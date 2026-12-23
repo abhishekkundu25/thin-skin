@@ -144,9 +144,9 @@ const PATIENCE = 0.6;
 const MOST_RATIO = 2, MOST_PIXELS = 4.2e6;
 const LAMPS = 3;
 /** What is small and out of focus: jewels on the bench, lights far away and dust. */
-const JEWELS = 24, LIGHTS = 8, DUST = 90;
-/** Where the lamp and the far edge of the bench are in the picture, in halves of its height. */
-const PLACES = { LAMP_AT: "vec2(-0.06, 0.12)", BENCH: "-0.70" };
+const JEWELS = 34, LIGHTS = 7, DUST = 90;
+/** Where the lamp is, in units of so many metres, and how far down the far edge of the bench is, as a part of half the picture. */
+const PLACES = { LAMP_AT: "vec2(-0.06, 0.12)", UNIT: "4.5", BENCH: "-0.72" };
 /** So many faces of cuts at most show how thin the skin is behind them when one sees them from the side: those with the least. */
 const FACES = 12;
 /** Steps along a line of sight through the honey. */

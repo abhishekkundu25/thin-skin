@@ -54,7 +54,7 @@ vec2 project(vec3 p) {
 }
 
 // Too much light behind the honey would wash out its edge.
-vec3 tamed(vec3 light) { return light / (1.0 + 2.2 * luminance(light)); }
+vec3 tamed(vec3 light) { return light / (1.0 + 1.5 * luminance(light)); }
 
 // What is seen of the room in a direction, from a place on the far side of the jelly. Jelly that is there is not bent.
 vec3 behindIt(vec3 at, vec3 dir, float blur) {
@@ -223,7 +223,7 @@ void main() {
     if (leaving == vec3(0.0)) leaving = reflect(inward, farNormal);
 
     vec3 dye = uAbsorb[medium], cloud = uScatter[medium];
-    vec3 beyond = mix(behindIt(far, leaving, 1.0), tamed(0.6 * roomAt(reflect(inward, farNormal), 2.0)), inner);
+    vec3 beyond = mix(behindIt(far, leaving, 1.0), tamed(0.34 * roomAt(reflect(inward, farNormal), 2.5)), inner);
     vec3 haze = 0.5 * roomAt(normalize(view + 0.4 * normal), 5.0) + 0.3 * roomAt(vec3(0.0, 1.0, 0.0), 5.0) + glowsAt(point + 0.4 * chord * view);
     vec3 through = exp(-(dye + cloud) * chord);
     light = beyond * through + haze * (1.0 - exp(-cloud * chord));
