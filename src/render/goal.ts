@@ -66,13 +66,13 @@ export function goalLine(points: Float32Array, { place, turn: { elements: m }, m
   far.fill(-Infinity);
   for (let i = 0; i < 3 * count; i += 3) {
     const x = seen[i]!, y = seen[i + 1]!, scale = seen[i + 2]!, first = Math.round(((Math.atan2(y - cy, x - cx) / (2 * Math.PI)) * WAYS + WAYS)) - WAYS / 4;
-    // From the middle of it, a place is never the farthest in a direction that points away from it.
+    // From the middle of it, a place is never the farthest in a direction that points away from it. The skin looks larger where it
+    // is nearer to the eye, so it belongs to each place: the line around all of them never folds over itself.
     for (let n = 0; n <= WAYS / 2; n++) {
-      const k = Math.floor(first + n) % WAYS, reach = COS[k]! * x + SIN[k]! * y;
-      if (reach > far[k]!) (far[k] = reach), (depth[k] = scale);
+      const k = Math.floor(first + n) % WAYS, reach = COS[k]! * x + SIN[k]! * y + skin * scale;
+      if (reach > far[k]!) far[k] = reach;
     }
   }
-  for (let k = 0; k < WAYS; k++) far[k] = far[k]! + skin * depth[k]!;
   // The curve that all these straight lines touch.
   const step = (2 * Math.PI) / WAYS;
   for (let k = 0; k < WAYS; k++) {
@@ -96,5 +96,5 @@ function restIn({ from, size, count, rest }: Interior, x: number, y: number, z: 
 
 /** x, y and how much larger it looks, for each point. */
 let seen = new Float64Array(0);
-const far = new Float64Array(WAYS), depth = new Float64Array(WAYS);
+const far = new Float64Array(WAYS);
 const COS = Float64Array.from({ length: WAYS }, (_, k) => Math.cos((2 * Math.PI * k) / WAYS)), SIN = Float64Array.from({ length: WAYS }, (_, k) => Math.sin((2 * Math.PI * k) / WAYS));

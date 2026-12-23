@@ -16,9 +16,10 @@ import { createPicture } from "../src/thin/picture";
 import { Trail } from "../src/thin/picture/trail";
 
 const EYE = 18, SIZE = 2.5;
+type Posed = "cube" | "dome" | "ring" | "heart" | "bear";
 
 /** A jelly in some pose, which can be bent as when it wobbles. */
-function posed(mould: "cube" | "dome" | "ring", turn = 0.7, bend = 0): BodyState {
+function posed(mould: Posed, turn = 0.7, bend = 0): BodyState {
   const shape = createFilled(mould, 0.17, 0.05), { nodeRest } = shape.lattice, position = new Float32Array(nodeRest.length), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < nodeRest.length; i += 3) {
     p.fromArray(nodeRest, i).sub(new THREE.Vector3(0, 0.6, 0)).multiplyScalar(SIZE);
@@ -29,7 +30,7 @@ function posed(mould: "cube" | "dome" | "ring", turn = 0.7, bend = 0): BodyState
 }
 
 /** Points of the honey where they really are, and as the eye has them. */
-function honeyIn(state: BodyState, mould: "cube" | "dome" | "ring"): { at: number[][]; seen: Spot[] } {
+function honeyIn(state: BodyState, mould: Posed): { at: number[][]; seen: Spot[] } {
   const { points } = honeyOf(mould), lodging = new Lodging(state.shape), at: number[][] = [];
   for (let i = 0; i < points.length; i += 3) {
     const p = [0, 0, 0];
@@ -59,6 +60,19 @@ describe("the line of the goal", () => {
       for (let i = 0; i < points.length; i += 3) expect(Math.abs(field(points[i]!, points[i + 1]!, points[i + 2]!))).toBeLessThan(2e-3);
     }
   });
+});
+
+it("the line of the goal never folds over itself, however far out it is", () => {
+  for (const mould of ["heart", "bear", "ring"] as const) for (const turn of [0, 0.4, 0.9, 1.7, 2.6]) for (const skin of [0.05, 0.4, 1.8]) {
+    const state = posed(mould, turn), pose = poseOf(state), out = new Float32Array(2 * WAYS);
+    goalLine(honeyPoints(mould), pose, null, EYE, skin, out);
+    const at = (k: number) => [out[2 * (k % WAYS)]!, out[2 * (k % WAYS) + 1]!] as const;
+    // It always bends to the same side, but for what a straight piece is off by.
+    for (let k = 0; k < WAYS; k++) {
+      const [a, b, c] = [at(k), at(k + 1), at(k + 2)];
+      expect((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), `${mould}, ${turn}, ${skin}, ${k}`).toBeGreaterThan(-2e-3);
+    }
+  }
 });
 
 describe("the faces of cuts", () => {

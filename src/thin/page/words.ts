@@ -34,8 +34,6 @@ export interface Say {
   readonly isRing?: boolean;
 }
 
-/** Millimetres. There is hardly more jelly than this over the honey anywhere but in a corner, so any slice will do. */
-const THICK = 9;
 /** Runs after which one knows the game, and after how many times in a row the same thing counts as not understood. */
 const KNOWS = 3, AGAIN = 2;
 /** So often a newcomer is told what a good cut is for, and what the ring around the pot. */
@@ -129,9 +127,9 @@ export class Help {
     return { above: "cut", millimetres: skin - need, below: this.isStuck ? "closer to the honey" : "closer" };
   }
 
-  /** What to do as long as nothing can be kept. */
-  order(need: number): string {
-    return need > THICK ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
+  /** What to do as long as nothing can be kept. On the first jelly that somebody ever sees there is no line, and any slice will do. */
+  order(isFirst: boolean): string {
+    return isFirst ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
   }
 
   /** After a run, which had to beat the best one before it. `shapes` are those that were kept by now. */

@@ -56,6 +56,8 @@ export interface Page {
   place(): void;
   readonly isHalted: boolean;
   readonly showing: Showing;
+  /** Whether somebody plays who has to be told more. */
+  readonly isNew: boolean;
 }
 
 const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg>`;
@@ -130,6 +132,9 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     },
     get showing() {
       return showing;
+    },
+    get isNew() {
+      return help.isNew;
     },
     hear(events) {
       hud.hear(events);

@@ -42,10 +42,11 @@ export class Hud {
   /** What is on its way to the pot and to its ring, and the seconds until it is there. */
   private coming: { pot: number; ring: number; wait: number } | null = null;
   private isBest = false;
-  /** The thinnest skin of the jelly at hand, that of all that were kept in this run, and how thin a cut has to be to count. */
+  /** The thinnest skin of the jelly at hand, and that of all that were kept in this run. */
   private thinnest = Infinity;
   private keptThin = Infinity;
-  private need = 0;
+  /** The first jelly that somebody ever sees hangs there. */
+  private isFirst = false;
   private hasKept = false;
   /** The burst at hand costs nothing. */
   private isFree = false;
@@ -86,9 +87,9 @@ export class Hud {
           if (event.phase === "ready") this.reset();
           break;
         case "goal":
-          this.need = event.need;
+          this.isFirst = event.number === 1 && this.records.runs === 0;
           this.isFree = false;
-          this.pot.open(this.help.order(event.need), event.times ?? 1);
+          this.pot.open(this.help.order(this.isFirst), event.times ?? 1);
           this.thinnest = Infinity;
           this.beads.go(event.number);
           break;
@@ -142,7 +143,7 @@ export class Hud {
 
   /** Nothing can be kept yet. */
   refuse(): void {
-    this.pot.refuse(this.help.order(this.need));
+    this.pot.refuse(this.help.order(this.isFirst));
   }
 
   frame(dt: number): void {
@@ -184,7 +185,6 @@ export class Hud {
 
   private count({ gain, pot, times, skin, word, need = 0, ring = 0 }: Extract<GameEvent, { kind: "pot" }>): void {
     const { shave, help } = this, said = gain ? help.counts(skin, word, ring) : help.tooThick(skin, need);
-    this.need = need;
     if (shave) {
       const { at, from, to } = shave, dx = to.x - from.x, dy = to.y - from.y, side = Math.sign(from.x * dy - from.y * dx) || 1;
       // Out of the jelly is to the side of the blade on which its middle is not. The page counts downwards.
@@ -203,7 +203,7 @@ export class Hud {
     if (!gain) {
       this.pot.close(ring);
       // The number says already what to do.
-      return this.pot.order(help.order(need), true);
+      return this.pot.order(help.order(this.isFirst), true);
     }
     // That was done. What is in the pot now comes with the gain.
     this.pot.order("");

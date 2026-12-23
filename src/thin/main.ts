@@ -82,6 +82,9 @@ function keepIt(): void {
   sound.button(false);
 }
 
+/** How much of the dashed line there is beside the jelly, so that one sees a ring around the honey and not marks on two ears. */
+const RING = { new: 0.55, known: 0.22 } as const;
+
 /** Seconds for which the dashed line shines when somebody has to look at it, and those that are left. */
 const SHINES = 1.5;
 let shines = 0;
@@ -142,6 +145,9 @@ function advance(real: number, gap = real): void {
     } else if (event.kind === "burst" && rules.learns) {
       page.show("burst");
       page.forgive();
+    } else if (event.kind === "goal") {
+      // On the first jelly that somebody ever sees any slice counts, and the line is far outside of the picture.
+      stage.overlay.whole = event.number === 1 && rules.records.runs === 0 ? 0 : page.isNew ? RING.new : RING.known;
     } else if (event.kind === "pot" && event.gain === 0) shines = SHINES;
     else if (event.kind === "kept") {
       // A peeled one still hangs there, and nobody may burst it any more.

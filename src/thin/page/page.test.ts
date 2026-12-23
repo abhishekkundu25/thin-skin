@@ -79,15 +79,15 @@ test("and what the last cut would have paid a little farther out, if it was a ne
 test("every text says what to do, in a sentence for who is new, and in a word for who knows", () => {
   let runs = 0;
   const help = new Help(() => runs), says = ({ above, millimetres, below }: { above: string; millimetres: number; below: string }) => [above, inMillimetres(millimetres), "mm", below].filter(Boolean).join(" ");
-  expect(help.order(40)).toBe("Cut off a slice");
-  expect(help.order(4.4)).toBe("Cut inside the dashed line");
+  expect(help.order(true)).toBe("Cut off a slice");
+  expect(help.order(false)).toBe("Cut inside the dashed line");
   expect(says(help.counts(3.3, null))).toBe("3.3 mm thinner pays more");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer to the honey");
   expect(help.end(tally({ lost: 640, score: 100 }), { score: 0 }, {}).goal).toBe("Keep would have saved 640 points");
   runs = 10;
   expect(says(help.counts(3.3, null))).toBe("3.3 mm");
   expect(says(help.counts(0.3, "thin as silk"))).toBe("0.30 mm thin as silk");
-  expect(help.order(4.4)).toBe("Cut inside the line");
+  expect(help.order(false)).toBe("Cut inside the line");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer");
 });
 
@@ -112,9 +112,9 @@ test("twice it is told what the ring is for, once it is half closed, and that is
 
 test("help comes back when somebody fails at the same thing twice, and goes again", () => {
   const help = new Help(() => 10), below = () => help.tooThick(5, 4).below;
-  expect([below(), below(), help.order(4)]).toEqual(["closer", "closer to the honey", "Cut inside the dashed line"]);
+  expect([below(), below(), help.order(false)]).toEqual(["closer", "closer to the honey", "Cut inside the dashed line"]);
   help.counts(2, null);
-  expect([help.order(4), below()]).toEqual(["Cut inside the line", "closer"]);
+  expect([help.order(false), below()]).toEqual(["Cut inside the line", "closer"]);
   // Twice more was spilled than kept.
   const end = (lost: number, score: number) => help.end(tally({ lost, score }), { score: 9000 }, {}).goal, gift = "One more jelly, then red honey ×2";
   expect([end(500, 100), end(500, 100), end(50, 900), end(500, 100)]).toEqual([gift, "Keep would have saved 500 points", gift, gift]);
