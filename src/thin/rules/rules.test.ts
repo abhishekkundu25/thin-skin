@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Command, GameEvent, Spot } from "../contract.ts";
 import { createRecords, type Keep } from "./records.ts";
 import { createRules, gripOf, type Game } from "./rules.ts";
-import { ADMIRED, AGAIN, NEXT, TUNING } from "./tuning.ts";
+import { ADMIRED, AGAIN, BURST, NEXT, TUNING } from "./tuning.ts";
 
 const HALF: Spot = { x: 7.2, y: 4.5 }, FRAME = 1 / 60, at: Spot = { x: 1, y: 0 };
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
@@ -133,7 +133,9 @@ describe("a burst", () => {
     expect(one.last("lost")).toMatchObject({ pot, deep: 0.37, score });
     expect(one.last("run")).toMatchObject({ phase: "over", score, kept: 1 });
     expect(one.game.tally).toMatchObject({ score, lost: pot, deep: 0.37, cuts: 2, kept: 1 });
-    // Nothing comes after that until somebody starts again.
+    // Time nearly stands still and then goes on slowly, and nothing else comes until somebody starts again.
+    one.step(5);
+    expect(one.commands.slice(-2)).toMatchObject([{ kind: "time", pace: BURST.held }, { kind: "time", pace: BURST.then }]);
     const { length } = one.commands;
     one.step(5);
     one.keep();
@@ -177,6 +179,17 @@ describe("a run", () => {
     expect(lines.at(-1)!).toBeGreaterThan(0.5);
     // Three cuts and a jelly each time.
     expect(one.last("heat")!.level).toBeCloseTo((24 * (3 * TUNING.heat.cut + TUNING.heat.keep)) / TUNING.heat.full);
+  });
+
+  it("gives something special at the end of each set", () => {
+    const one = table();
+    for (let i = 0; i < 9; i++) one.cut(0.3), one.keep(), one.step(0.5);
+    const orders = one.commands.flatMap((command) => (command.kind === "hang" ? [command.order] : [])), special = orders.filter((_, i) => i % 5 === 4);
+    expect(special.map(({ liquid }) => liquid)).toEqual(["cherry", "raspberry"]);
+    expect(orders.filter((_, i) => i % 5 !== 4).every(({ liquid }) => liquid === "honey")).toBe(true);
+    for (const { lean, swing } of special) expect([lean, swing].map(Math.abs)).toEqual([0, 0]);
+    expect(one.all("goal").map(({ times }) => times ?? 1)).toEqual([1, 1, 1, 1, 2, 1, 1, 1, 1, 2]);
+    expect(one.cut(0.3).times).toBe(3);
   });
 
   it("starts with the first cut, and is the same for the same seed", () => {

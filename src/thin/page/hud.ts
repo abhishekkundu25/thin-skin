@@ -68,7 +68,7 @@ export class Hud {
           if (event.phase === "ready") this.reset();
           break;
         case "goal":
-          this.pot.open(event.need);
+          this.pot.open(event.need, event.times ?? 1);
           break;
         case "stroke":
           if (event.phase === "start") this.tag.leave();

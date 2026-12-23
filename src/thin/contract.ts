@@ -106,7 +106,7 @@ export type GameEvent =
    * A new jelly has a goal, a line around the honey that one sees: a cut that leaves no more than `need` counts, and after
    * one of those the jelly can be kept.
    */
-  | { readonly kind: "goal"; readonly id: JellyId; readonly number: number; readonly need: number }
+  | { readonly kind: "goal"; readonly id: JellyId; readonly number: number; readonly need: number; /** What multiplies its first cut, if that is more than 1. */ readonly times?: number }
   /**
    * The pot of this jelly after a cut. `times` multiplies the next one, and `can` says whether it can be kept now. Every cut
    * brings the line of the goal nearer to the honey: `need` is where it is from now on. A cut outside of it has no gain.

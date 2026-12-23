@@ -28,10 +28,10 @@ export class Pot {
   }
 
   /** A new jelly: nothing is in it, and one has to get this near to the honey. */
-  open(need: number): void {
+  open(need: number, times: number): void {
     this.value.set(0);
     this.lock(need);
-    this.multiply(1);
+    this.multiply(times);
   }
 
   /** What is in it after a cut that counted. */

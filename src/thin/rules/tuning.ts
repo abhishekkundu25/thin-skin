@@ -18,7 +18,7 @@ export const TUNING = {
   line: { first: 4.4, hot: 1, last: 0.7 },
   /** The heat of a run rises with every cut, more with one that was too thick, and with every jelly that is kept. It is full at `full`. */
   heat: { cut: 1, rough: 6, keep: 2, full: 150 },
-  /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is there to breathe. */
+  /** Jellies come in sets. How much farther out the line is than it would be, for each of a set. The last one is a gift: it hangs still, and its first cut counts double. */
   set: [1, 0.96, 0.92, 0.88, 1.25] as readonly number[],
   /**
    * Peeled when so much of the honey is under a skin that is hardly there. About ten good cuts do it. Where lines are farther
@@ -40,6 +40,9 @@ export const LESSON = [5, 1.6] as const;
  * that costs nothing to the next try.
  */
 export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = 1.1;
+
+/** How fast time runs in a burst: nearly not at first, for so many real seconds, and then as slowly as thick honey. */
+export const BURST = { held: 0.14, seconds: 0.3, then: 0.26 } as const;
 
 /** Names for a skin, from this many millimetres down. Each is half as thick as the one before. */
 export const NAMES = [
