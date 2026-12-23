@@ -23,7 +23,10 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
   let worklet: boolean | undefined;
   let mixer: Mixer | undefined;
   let score: Score | undefined;
-  let background = false;
+  let background = document.hidden;
+  let unlocked = false;
+  let first = true;
+  let warm: "waiting" | "asked" | "done" = "waiting";
   let paused = false;
   let preview: "music" | "effects" | undefined;
   let pendingButton: boolean | undefined;
@@ -32,14 +35,17 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
 
   // Keep state across a call, without playing every missed swipe on return.
   function hear(batch: readonly GameEvent[]) {
-    if (paused && preview && ctx?.state === "running" && mixer && !background) {
+    if (unlocked && ctx?.state === "running") warm = "done";
+    if (unlocked && paused && preview && ctx?.state === "running" && mixer && !background) {
       mixer.preview(preview, levels[preview], ctx.currentTime);
       preview = undefined;
     }
-    if (paused || !ctx || !mixer || !score || background || ctx.state !== "running") {
+    // Touch can activate the device only on lift. Put the first cut on its stopped clock.
+    const cut = first && unlocked && batch.some(e => e.kind === "shave" || e.kind === "burst");
+    if (paused || !unlocked || !ctx || !mixer || !score || background || (ctx.state !== "running" && !cut)) {
       for (const e of batch) {
         if (e.kind === "run" && e.phase !== "start") pending.clear();
-        if (ctx && !mixer && !paused && !background && (e.kind === "hung" || e.kind === "shave")) {
+        if (unlocked && ctx && !mixer && !paused && !background && (e.kind === "hung" || e.kind === "shave")) {
           // The first jelly can arrive while addModule is still in flight.
           pending.set("opening", e);
           opening = performance.now();
@@ -48,6 +54,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
       }
       return;
     }
+    first = false;
     const now = mixer.frame(ctx.currentTime);
     if (pending.size) {
       if (performance.now() - opening > 180) pending.delete("opening");
@@ -65,13 +72,11 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
   function ready() {
     if (!ctx || !bank || worklet === undefined || events.signal.aborted) return;
     mixer = new Mixer(ctx, bank, seed, worklet, levels);
-    bank = undefined;
     score = new Score(mixer, seed);
     if (paused) mixer.pause(ctx.currentTime);
     hear([]);
   }
 
-  // The title can be loading while these are made. No audio device is opened here.
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }: MessageEvent<Bank>) => {
     worker.terminate();
@@ -80,11 +85,48 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
   };
   worker.postMessage(seed);
 
-  function wake() {
-    if (ctx && !background && !document.hidden && ctx.state !== "running" && ctx.state !== "closed") {
-      void ctx.resume().catch(() => {});
+  // On Chrome, opening the device can block the main thread for an entire swipe.
+  function open() {
+    let device: AudioContext;
+    try {
+      device = new AudioContext({ latencyHint: "interactive" });
+    } catch {
+      return;
     }
+    if (ctx) {
+      ctx.onstatechange = null;
+      void ctx.close().catch(() => {});
+      mixer = score = worklet = undefined;
+    }
+    ctx = device;
+    if (unlocked || device.state === "running") warm = "done";
+    if (!unlocked) void device.suspend().catch(() => {});
+    device.onstatechange = () => {
+      if (background || document.hidden) hide();
+      else if (device.state === "running") hear([]);
+      else wake();
+    };
+    void loadPlayer(device).then(loaded => {
+      if (device !== ctx) return;
+      worklet = loaded;
+      ready();
+    });
   }
+
+  function wake() {
+    if (!unlocked || background || document.hidden || !ctx || ctx.state === "running" || ctx.state === "closed") return;
+    if (warm !== "done") {
+      if (navigator.userActivation?.hasBeenActive === false) return;
+      warm = "asked";
+    }
+    void ctx.resume().catch(() => {});
+  }
+
+  document.addEventListener("visibilitychange", () => document.hidden ? hide() : show(), options);
+  window.addEventListener("pagehide", hide, options);
+  window.addEventListener("pageshow", show, options);
+  for (const event of ["focus", "pointerup", "touchend", "keydown"]) window.addEventListener(event, wake, options);
+  open();
 
   function hide() {
     background = true;
@@ -130,30 +172,9 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     },
     unlock() {
       if (events.signal.aborted) return;
-      if (!ctx) {
-        // Do this on the title gesture. Opening a device inside hear can cost an entire swipe.
-        try {
-          ctx = new AudioContext({ latencyHint: "interactive" });
-        } catch {
-          return;
-        }
-        ctx.onstatechange = () => {
-          if (background || document.hidden) hide();
-          else if (ctx?.state === "running") hear([]);
-          else wake();
-        };
-        if (document.hidden) hide();
-        document.addEventListener("visibilitychange", () => document.hidden ? hide() : show(), options);
-        window.addEventListener("pagehide", hide, options);
-        window.addEventListener("pageshow", show, options);
-        for (const event of ["focus", "pointerdown", "touchend", "keydown"]) {
-          window.addEventListener(event, wake, options);
-        }
-        void loadPlayer(ctx).then(loaded => {
-          worklet = loaded;
-          ready();
-        });
-      }
+      unlocked = true;
+      // A pre-opened iPhone context can stay suspended after resume. Retry once in a fresh gesture.
+      if (!ctx || ctx.state === "closed" || (warm === "asked" && ctx.state === "suspended")) open();
       wake();
     },
     button(allowed = true) {
