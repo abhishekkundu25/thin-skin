@@ -482,13 +482,40 @@ body {
 .kept {
   left: 0;
   right: 0;
-  bottom: calc(var(--bottom) + 26px * var(--k));
+  bottom: calc(var(--bottom) + 8px);
   display: flex;
   justify-content: center;
   gap: 1.8em;
   color: var(--soft);
   opacity: 0;
   transition: opacity 0.25s;
+}
+[data-shape="tall"] .kept {
+  justify-content: flex-end;
+  right: var(--right);
+}
+/* Where the loupe would be if there was a picture for it. */
+[data-shape="tall"] .kept.alone {
+  left: calc(var(--left) + 4px);
+  right: auto;
+  bottom: calc(var(--bottom) + 58px * var(--k));
+  flex-direction: column;
+  gap: 0.2em;
+}
+[data-shape="wide"] .kept {
+  bottom: calc(var(--bottom) + 72px * var(--k));
+}
+@media (min-aspect-ratio: 5/4) {
+  [data-shape="wide"] .kept {
+    left: 3vw;
+    right: 70vw;
+    top: 44vh;
+    bottom: auto;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2em;
+    font-size: 1.25em;
+  }
 }
 .kept b {
   font-weight: 600;
@@ -560,7 +587,11 @@ body {
 .end .judged {
   margin-top: 0.1em;
   font-size: 1.2em;
+  text-wrap: balance;
   transition: opacity 0.3s;
+}
+[data-shape="low"] .end .judged {
+  font-size: 1.05em;
 }
 .end .judged.gold {
   color: var(--gold);
@@ -657,7 +688,75 @@ body {
   top: calc(var(--top) + 88px);
 }
 
-/* The thinnest skin of the run, as it looks through a loupe. */
+/* All shapes, and what one has done with each. */
+.shelf {
+  --cell: calc(33px * var(--k));
+  right: calc(var(--right) - 3px);
+  bottom: calc(var(--bottom) + 44px * var(--k));
+  display: grid;
+  grid-template-columns: repeat(7, var(--cell));
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.3s, visibility 0s 0.3s;
+}
+.shelf[hidden] {
+  display: none;
+}
+:is([data-showing="title"], .told:not([data-showing="play"])) .shelf {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.3s;
+}
+.shelf button {
+  width: var(--cell);
+  height: calc(var(--cell) + 5px);
+}
+:is([data-showing="title"], [data-showing="ready"]) .shelf button {
+  pointer-events: auto;
+}
+.shelf svg {
+  display: block;
+  width: 86%;
+  margin: auto;
+  overflow: visible;
+  fill: none;
+  stroke: rgb(255 226 188 / 0.34);
+  stroke-width: 1.8;
+}
+.shelf .honey {
+  stroke: none;
+}
+.shelf [data-is="kept"] svg {
+  fill: rgb(255 226 188 / 0.12);
+  stroke: rgb(255 226 188 / 0.8);
+}
+.shelf [data-is="kept"] .honey {
+  fill: #f59a16;
+}
+.shelf [data-is="peeled"] svg {
+  fill: #ffb233;
+  stroke: #ffe9b0;
+}
+.shelf [data-is="peeled"] .honey {
+  fill: #ffdc8c;
+}
+.shelf .seen svg {
+  stroke: #fff;
+  stroke-width: 2.8;
+}
+[data-shape="wide"] .shelf {
+  --cell: calc(42px * var(--k));
+  right: calc(50% - 6.5 * var(--cell));
+  bottom: calc(var(--bottom) + 6px);
+  grid-template-columns: repeat(13, var(--cell));
+}
+[data-shape="low"] .shelf {
+  --cell: 29px;
+  right: var(--right);
+  bottom: var(--bottom);
+}
+
+/* The thinnest skin of the run, or of a shape, as it looks through a loupe. */
 #ui .loupe {
   --wide: calc(104px * var(--k));
   left: calc(var(--left) + 4px);
@@ -670,9 +769,12 @@ body {
 #ui .loupe.shown {
   visibility: visible;
 }
-/* A touch anywhere brings the next jelly, also one that lands here. */
-[data-showing="ready"] .loupe {
+/* After a burst a touch anywhere brings the next jelly, also one that lands here. */
+:is([data-showing="title"], [data-showing="ready"]) .loupe:not(.empty) {
   pointer-events: auto;
+}
+.loupe.empty .send {
+  display: none;
 }
 .loupe canvas {
   box-sizing: border-box;
@@ -684,11 +786,8 @@ body {
   background: linear-gradient(#fff0c4, #c98a34 35%, #7a4513 72%, #f3c877) border-box;
   box-shadow: 0 8px 26px rgb(0 0 0 / 0.6);
 }
-.loupe .engraved > span {
-  white-space: nowrap;
-}
 .loupe .engraved {
-  --s: calc(0.21px * var(--k));
+  --s: calc(0.24px * var(--k));
   position: absolute;
   left: 0;
   right: 0;
@@ -696,12 +795,17 @@ body {
   display: flex;
   justify-content: center;
   align-items: baseline;
-  gap: 0.5em;
+  gap: 0.4em;
+  white-space: nowrap;
   font-size: 0.9em;
   color: var(--soft);
 }
 .loupe .engraved .tubes {
+  flex: none;
   height: calc(100 * var(--s)) !important;
+}
+[data-shape="tall"] .loupe .engraved {
+  justify-content: flex-start;
 }
 .loupe .send {
   position: absolute;
@@ -728,16 +832,13 @@ body {
   right: 8.5vw;
   bottom: calc(50vh - 60px * var(--k));
 }
-[data-shape="wide"] .loupe .engraved > span {
-  white-space: nowrap;
-}
-.loupe .engraved {
+[data-shape="wide"] .loupe .engraved {
   --s: calc(0.3px * var(--k));
 }
 #ui[data-shape="low"] .loupe {
   left: auto;
-  right: calc(var(--right) + 34px);
-  bottom: 30vh;
+  right: calc(var(--right) + 50px);
+  bottom: calc(var(--bottom) + 106px);
 }
 
 /* The pause and the settings. */

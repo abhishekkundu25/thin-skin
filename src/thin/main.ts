@@ -45,7 +45,7 @@ const flow = new Flow({
   words: () => page.tell(rules.tally, before),
   next: () => begin("ready"),
 });
-const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, settings, () => bench.half, rules.records, {
+const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, settings, () => bench.half, rules.records, keep, {
   isFinger: () => isFinger,
   onKeep: keepIt,
   onPause: () => halt(true),

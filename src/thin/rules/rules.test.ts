@@ -324,10 +324,33 @@ describe("records", () => {
     expect(one.game.records.best).toMatchObject({ skin: 0.1, score: one.game.tally.score });
   });
 
+  it("are kept for each shape as well, from the moment in which it is kept", () => {
+    const keep = memory(), one = table(keep), mould = () => one.commands.flatMap((command) => (command.kind === "hang" ? [command.order.mould] : [])).at(-1)!, first = mould();
+    one.cut(0.5);
+    one.keep();
+    expect(one.last("kept")).toMatchObject({ shapeRecord: first, news: "first" });
+    // Nobody has to finish a run for that.
+    const { pot, skin } = JSON.parse(keep.read()!).shapes[first];
+    expect([pot, skin]).toEqual([one.last("kept")!.gain, 0.5]);
+    expect(one.game.tally.news).toEqual([{ mould: first, what: "first", value: 0.5 }]);
+    const { shapes } = createRecords(keep);
+    expect(shapes).toEqual({ [first]: { skin: 0.5, pot, peeled: false } });
+  });
+
+  it("tell only the best that is new about a shape, and nothing where nothing is", () => {
+    const records = createRecords(), now = (skin: number, pot: number, peeled = false) => records.keep("duck", { skin, pot, peeled })?.what ?? null;
+    expect([now(0.5, 100), now(0.5, 100), now(0.6, 100), now(0.6, 101), now(0.4, 200), now(0.9, 10, true), now(0.9, 10, true), now(0.3, 900, true)]).toEqual(["first", null, null, "pot", "skin", "peeled", null, "skin"]);
+    expect(records.shapes).toEqual({ duck: { skin: 0.3, pot: 900, peeled: true } });
+  });
+
   it("survive whatever is in the storage", () => {
-    for (const text of ["", "null", "7", "[]", "{", '{"score":"x","skin":-1,"pot":1e999}']) {
-      expect(createRecords({ read: () => text, write() {} }).best).toEqual({ score: 0, skin: null, pot: 0 });
+    for (const text of ["", "null", "7", "[]", "{", '{"score":"x","skin":-1,"pot":1e999}', '{"shapes":7}', '{"shapes":{"duck":null,"cow":{"skin":1},"egg":{"skin":"x"}}}']) {
+      const { best, shapes } = createRecords({ read: () => text, write() {} });
+      expect(best).toEqual({ score: 0, skin: null, pot: 0 });
+      expect(shapes).toEqual({});
     }
+    // What the first version has kept is still there.
+    expect(createRecords({ read: () => '{"runs":3,"score":900,"skin":0.5,"pot":400}', write() {} })).toMatchObject({ runs: 3, best: { score: 900, skin: 0.5, pot: 400 }, shapes: {} });
   });
 });
 

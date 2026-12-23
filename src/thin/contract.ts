@@ -114,8 +114,8 @@ export type GameEvent =
    * gain, and `times` begins at 1 again. `ring` is how close the jelly is to being peeled, from 0 to 1.
    */
   | { readonly kind: "pot"; readonly pot: number; readonly gain: number; readonly times: number; readonly can: boolean; readonly skin: number; readonly at: Spot; readonly word: string | null; readonly need?: number; readonly ring?: number }
-  /** `shapeRecord` names the mould only when this keep sets a new record for that shape. */
-  | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot; readonly shapeRecord?: MouldId }
+  /** `shapeRecord` names the mould only when this keep sets a new record for that shape, and `news` says which: it was kept at all, or peeled, or never as thin or worth as much. */
+  | { readonly kind: "kept"; readonly gain: number; readonly score: number; readonly thinnest: number; readonly peeled: boolean; readonly at: Spot; readonly shapeRecord?: MouldId; readonly news?: "first" | "peeled" | "skin" | "pot" }
   /** `pot` is what was lost, `deep` by how much, in millimetres. */
   | { readonly kind: "lost"; readonly pot: number; readonly deep: number; readonly score: number; readonly at: Spot }
   | { readonly kind: "record"; readonly what: "score" | "skin" | "pot"; readonly value: number; readonly before: number }

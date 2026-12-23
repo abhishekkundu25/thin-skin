@@ -3,7 +3,8 @@
  * and none only judges. See docs/page.md for the list of all of them.
  */
 import type { MouldId } from "../../core/types.ts";
-import type { Best, Tally } from "../rules/records.ts";
+import { SHAPES } from "../rules/levels.ts";
+import type { Best, News, Records, Tally } from "../rules/records.ts";
 import { TUNING } from "../rules/tuning.ts";
 
 /** Tenths of a millimetre, and hundredths where it gets exciting. Nothing that is there is told as nothing. */
@@ -43,24 +44,44 @@ const CLOSE = 0.8;
 /** How far the ring has to be closed for one or two more cuts to close it, and up to how many millimetres a burst was a near miss. */
 const RING = { one: 0.9, two: 0.75 } as const, MISS = 1.5;
 
-/** What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. */
-export function stakes({ score, pot, skin }: { readonly score: number; readonly pot: number; readonly skin: number }, best: Best): string | null {
+/**
+ * What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. `thinnest` is
+ * that of all that was kept in this run, which counts as well.
+ */
+export function stakes({ score, pot, skin, mould, thinnest }: { readonly score: number; readonly pot: number; readonly skin: number; readonly mould: MouldId; readonly thinnest: number }, { best, shapes }: Pick<Records, "best" | "shapes">): string | null {
   if (best.score && score <= best.score && score + pot > best.score) return "a new best if you keep it";
-  return best.skin !== null && skin < best.skin ? "your thinnest if you keep it" : null;
+  if (best.skin !== null && skin < Math.min(best.skin, thinnest)) return "your thinnest if you keep it";
+  return skin < (shapes[mould]?.skin ?? 0) ? `your thinnest ${nameOf(mould)} if you keep it` : null;
+}
+
+/** What is new about a shape, in the moment in which it was kept. */
+export function newsOf({ mould, what, value }: News): string {
+  const name = nameOf(mould);
+  if (what === "first") return `the ${name} is on your shelf`;
+  if (what === "peeled") return `your first peeled ${name}`;
+  return what === "skin" ? `your thinnest ${name}, ${inMillimetres(value)} mm` : `your best ${name}, ${number(value)}`;
+}
+
+/** The best of what was new in a run, when that is over. Null if there was nothing. */
+function newsAfter({ news }: Tally, shapes: Records["shapes"]): string | null {
+  const known = Object.values(shapes), first = news.filter(({ what }) => what === "first"), best = (["peeled", "first", "skin", "pot"] as const).flatMap((what) => news.filter((one) => one.what === what))[0];
+  if (!best) return null;
+  const text = best.what === "first" && first.length > 1 ? `${first.length} new shapes on your shelf` : newsOf(best);
+  const all = best.what === "first" ? known.length : best.what === "peeled" ? known.filter(({ peeled }) => peeled).length : 0;
+  return `${text[0]!.toUpperCase()}${text.slice(1)}${all ? `, ${all} of ${SHAPES.length}` : ""}`;
 }
 
 /** What one reads after a run. */
 export interface Ending {
   /** What was reached, or else the nearest thing to go for. */
   readonly goal: string;
-  readonly isBest: boolean;
+  readonly isReached: boolean;
   /** How to cut better than the last time, and what that is good for. */
   readonly how: readonly [string, string];
 }
 
 /** The nearest thing to go for, however far away the best run was. */
-function nearest({ score, lost, ring, toGift, gift }: Tally, best: number): string {
-  if (best && score >= CLOSE * best) return score === best ? "Exactly your best" : `${number(best - score)} short of your best`;
+function nearest({ lost, ring, toGift, gift }: Tally): string {
   if (ring >= RING.two) return ring >= RING.one ? "One more thin side closes the ring" : "Two more thin sides close the ring";
   const honey = `${gift === "cherry" ? "red" : "blue"} honey`;
   if (toGift) return `${toGift === 1 ? "One more jelly" : "Two more jellies"}, then ${honey} ×2`;
@@ -110,15 +131,20 @@ export class Help {
     return need > THICK ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
   }
 
-  /** After a run, which had to beat the best one before it. */
-  end(tally: Tally, { score: best }: Pick<Best, "score">): Ending {
-    const { score, lost, deep, farther, pays } = tally, isBest = best > 0 && score > best, away = (skin: number) => `${inMillimetres(skin)} mm farther ${this.isNew ? "from the honey" : "out"}`;
+  /** After a run, which had to beat the best one before it. `shapes` are those that were kept by now. */
+  end(tally: Tally, { score: best }: Pick<Best, "score">, shapes: Records["shapes"]): Ending {
+    const { score, lost, deep, farther, pays } = tally, away = (skin: number) => `${inMillimetres(skin)} mm farther ${this.isNew ? "from the honey" : "out"}`;
     this.thick = 0;
     this.spilled = lost > score ? this.spilled + 1 : 0;
     // What a good hand could have done there. Where it went far too deep, that is no use to anybody.
     const how = deep < MISS ? ([away(farther), `pays ${number(pays)}`] as const) : ([away(deep), "next time"] as const);
-    if (isBest) return { goal: `New best, ${number(score - best)} above the old one`, isBest, how };
-    if (best && score + lost > best) return { goal: "Keep would have made it a new best", isBest, how };
-    return { goal: lost && (this.isNew || this.spilled >= AGAIN) ? `Keep would have saved ${number(lost)} points` : nearest(tally, best), isBest, how };
+    const next = (goal: string): Ending => ({ goal, isReached: false, how }), keep = `Keep would have saved ${number(lost)} points`;
+    if (best && score > best) return { goal: `New best, ${number(score - best)} above the old one`, isReached: true, how };
+    if (best && score + lost > best) return next("Keep would have made it a new best");
+    if (best && score >= CLOSE * best) return next(score === best ? "Exactly your best" : `${number(best - score)} short of your best`);
+    if (this.spilled >= AGAIN) return next(keep);
+    const news = newsAfter(tally, shapes);
+    if (news) return { goal: news, isReached: true, how };
+    return next(lost && this.isNew ? keep : nearest(tally));
   }
 }

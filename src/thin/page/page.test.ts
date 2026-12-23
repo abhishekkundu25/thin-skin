@@ -7,8 +7,8 @@ import { setLine } from "./letters.ts";
 import { Pulse } from "./phone.ts";
 import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
-import type { Tally } from "../rules/records.ts";
-import { begin, Help, inMillimetres, stakes } from "./words.ts";
+import type { News, Tally } from "../rules/records.ts";
+import { begin, Help, inMillimetres, newsOf, stakes } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -49,11 +49,11 @@ test("a number is told in tenths, below one in hundredths, and what is there is 
   expect([12.34, 3, 1.04, 0.996, 0.994, 0.5, 0.021, 0.004].map(inMillimetres)).toEqual(["12.3", "3.0", "1.0", "1.0", "0.99", "0.50", "0.02", "0.01"]);
 });
 
-const tally = (more: Partial<Tally> = {}): Tally => ({ score: 900, skin: 0.5, pot: 400, cuts: 9, kept: 3, lost: 50, deep: 0.42, farther: 0.73, pays: 606, ring: 0, toGift: 1, gift: "cherry", ...more });
+const tally = (more: Partial<Tally> = {}): Tally => ({ score: 900, skin: 0.5, pot: 400, cuts: 9, kept: 3, lost: 50, deep: 0.42, farther: 0.73, pays: 606, ring: 0, toGift: 1, gift: "cherry", news: [], ...more });
 
 test("the end names the nearest thing to go for, never one that is far away", () => {
-  const says = (more: Partial<Tally>, best: number) => new Help(() => 10).end(tally(more), { score: best }).goal;
-  expect(new Help(() => 10).end(tally(), { score: 700 })).toMatchObject({ goal: "New best, 200 above the old one", isBest: true });
+  const says = (more: Partial<Tally>, best: number) => new Help(() => 10).end(tally(more), { score: best }, {}).goal;
+  expect(new Help(() => 10).end(tally(), { score: 700 }, {})).toMatchObject({ goal: "New best, 200 above the old one", isReached: true });
   expect(says({ lost: 300 }, 1100)).toBe("Keep would have made it a new best");
   expect(says({ score: 900, lost: 0 }, 900)).toBe("Exactly your best");
   expect(says({}, 1100)).toBe("200 short of your best");
@@ -69,7 +69,7 @@ test("the end names the nearest thing to go for, never one that is far away", ()
 });
 
 test("and what the last cut would have paid a little farther out, if it was a near miss", () => {
-  const how = (more: Partial<Tally>, runs = 10) => new Help(() => runs).end(tally(more), { score: 0 }).how.join(" ");
+  const how = (more: Partial<Tally>, runs = 10) => new Help(() => runs).end(tally(more), { score: 0 }, {}).how.join(" ");
   expect(how({})).toBe("0.73 mm farther out pays 606");
   expect(how({}, 1)).toBe("0.73 mm farther from the honey pays 606");
   expect(how({ deep: 8.3 })).toBe("8.3 mm farther out next time");
@@ -83,7 +83,7 @@ test("every text says what to do, in a sentence for who is new, and in a word fo
   expect(help.order(4.4)).toBe("Cut inside the dashed line");
   expect(says(help.counts(3.3, null))).toBe("3.3 mm thinner pays more");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer to the honey");
-  expect(help.end(tally({ lost: 640, score: 100 }), { score: 0 }).goal).toBe("Keep would have saved 640 points");
+  expect(help.end(tally({ lost: 640, score: 100 }), { score: 0 }, {}).goal).toBe("Keep would have saved 640 points");
   runs = 10;
   expect(says(help.counts(3.3, null))).toBe("3.3 mm");
   expect(says(help.counts(0.3, "thin as silk"))).toBe("0.30 mm thin as silk");
@@ -112,18 +112,33 @@ test("help comes back when somebody fails at the same thing twice, and goes agai
   help.counts(2, null);
   expect([help.order(4), below()]).toEqual(["Cut inside the line", "closer"]);
   // Twice more was spilled than kept.
-  const end = (lost: number, score: number) => help.end(tally({ lost, score }), { score: 9000 }).goal, gift = "One more jelly, then red honey ×2";
+  const end = (lost: number, score: number) => help.end(tally({ lost, score }), { score: 9000 }, {}).goal, gift = "One more jelly, then red honey ×2";
   expect([end(500, 100), end(500, 100), end(50, 900), end(500, 100)]).toEqual([gift, "Keep would have saved 500 points", gift, gift]);
 });
 
-test("a record that is within reach is told once it would fall, and never to a newcomer", () => {
-  const best = { score: 1000, skin: 0.5, pot: 400 };
-  expect(stakes({ score: 700, pot: 300, skin: 0.9 }, best)).toBeNull();
-  expect(stakes({ score: 700, pot: 301, skin: 0.9 }, best)).toBe("a new best if you keep it");
-  expect(stakes({ score: 100, pot: 50, skin: 0.4 }, best)).toBe("your thinnest if you keep it");
-  // It is one already.
-  expect(stakes({ score: 1200, pot: 300, skin: 0.9 }, best)).toBeNull();
-  expect(stakes({ score: 0, pot: 300, skin: 0.1 }, { score: 0, skin: null, pot: 0 })).toBeNull();
+test("a record that is within reach is told once it would fall, and never one that is none", () => {
+  const known = { best: { score: 1000, skin: 0.3, pot: 400 }, shapes: { duck: { skin: 0.6, pot: 90, peeled: false } } };
+  const says = (more: Partial<Parameters<typeof stakes>[0]>, records: Parameters<typeof stakes>[1] = known) => stakes({ score: 100, pot: 50, skin: 0.9, mould: "duck", thinnest: Infinity, ...more }, records);
+  expect(says({ score: 700, pot: 300 })).toBeNull();
+  expect(says({ score: 700, pot: 301 })).toBe("a new best if you keep it");
+  expect(says({ skin: 0.2 })).toBe("your thinnest if you keep it");
+  // Something thinner was kept in this run already, so only the shape is left.
+  expect(says({ skin: 0.2, thinnest: 0.1 })).toBe("your thinnest duck if you keep it");
+  expect(says({ skin: 0.5 })).toBe("your thinnest duck if you keep it");
+  expect(says({ skin: 0.5, mould: "bear" })).toBeNull();
+  // It is one already, or there was none before.
+  expect(says({ score: 1200, pot: 300 })).toBeNull();
+  expect(says({ pot: 300, skin: 0.1 }, { best: { score: 0, skin: null, pot: 0 }, shapes: {} })).toBeNull();
+});
+
+test("what is new about a shape is told when it is kept, and the best of it at the end", () => {
+  const one = (what: News["what"], mould: News["mould"], value: number): News => ({ what, mould, value }), shapes = { duck: { skin: 0.31, pot: 90, peeled: true }, ring: { skin: 1, pot: 900, peeled: false }, egg: { skin: 1, pot: 9, peeled: false } };
+  expect([one("first", "ring", 1), one("peeled", "duck", 0.31), one("skin", "duck", 0.31), one("pot", "ring", 1240)].map(newsOf)).toEqual(["the crown is on your shelf", "your first peeled duck", "your thinnest duck, 0.31 mm", "your best crown, 1\u2009240"]);
+  const end = (...news: News[]) => new Help(() => 9).end(tally({ news }), { score: 9000 }, shapes);
+  expect(end(one("pot", "ring", 1240), one("skin", "duck", 0.31))).toMatchObject({ goal: "Your thinnest duck, 0.31 mm", isReached: true });
+  expect(end(one("skin", "duck", 0.31), one("peeled", "duck", 0.31)).goal).toBe("Your first peeled duck, 1 of 13");
+  expect(end(one("first", "ring", 1), one("skin", "duck", 0.31)).goal).toBe("The crown is on your shelf, 3 of 13");
+  expect(end(one("first", "ring", 1), one("first", "egg", 1)).goal).toBe("2 new shapes on your shelf, 3 of 13");
 });
 
 test("the number stands in the picture and beside the jelly, wherever the cut was", () => {

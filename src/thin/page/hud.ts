@@ -1,3 +1,4 @@
+import type { MouldId } from "../../core/types";
 import { MM, type GameEvent, type Order, type Spot } from "../contract";
 import type { Records } from "../rules/records";
 import { boxOf } from "../rules/levels";
@@ -11,7 +12,7 @@ import { Beads } from "./beads";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
 import { drawTubes, skinOf, tubeLine, type Tone } from "./tubes";
-import { inMillimetres, number, stakes, type Help, type Say } from "./words";
+import { inMillimetres, newsOf, number, stakes, type Help, type Say } from "./words";
 
 /** Milliseconds: a gain waits beside its number, and flies to the pot. What was kept takes as long to the score. */
 const READ = 330, FLY = 300;
@@ -33,6 +34,7 @@ export class Hud {
   private readonly word: HTMLElement;
   /** Half the width and height of what hangs there, in metres. */
   private box: Spot = { x: 2.6, y: 2 };
+  private mould: MouldId = "dome";
   private grip = 1;
   private shave: Extract<GameEvent, { kind: "shave" }> | null = null;
   private burst: Extract<GameEvent, { kind: "burst" }> | null = null;
@@ -40,8 +42,9 @@ export class Hud {
   /** What is on its way to the pot and to its ring, and the seconds until it is there. */
   private coming: { pot: number; ring: number; wait: number } | null = null;
   private isBest = false;
-  /** The thinnest skin of the jelly at hand, and how thin a cut has to be to count. */
+  /** The thinnest skin of the jelly at hand, that of all that were kept in this run, and how thin a cut has to be to count. */
   private thinnest = Infinity;
+  private keptThin = Infinity;
   private need = 0;
   private hasKept = false;
   /** Seconds for which something else stands below the score. */
@@ -67,10 +70,14 @@ export class Hud {
   hang({ mould, size, swing }: Order, grip: number): void {
     const [wide, high] = boxOf(mould);
     this.box = { x: (wide * size) / 2 + swing, y: (high * size) / 2 };
+    this.mould = mould;
     this.grip = grip;
   }
 
   hear(events: readonly GameEvent[]): void {
+    // One keep can bring several records, and only the greatest is told.
+    let told = "", much = 0;
+    const tell = (text: string, rank: number) => rank > much && ([told, much] = [text, rank]);
     for (const event of events) {
       switch (event.kind) {
         case "run":
@@ -102,13 +109,16 @@ export class Hud {
           break;
         case "kept":
           this.keep(event);
+          // Somebody who plays for the first time has enough to read.
+          if (event.shapeRecord && event.news && this.records.runs) tell(newsOf({ mould: event.shapeRecord, what: event.news, value: event.news === "pot" ? event.gain : event.thinnest }), event.news === "peeled" ? 3 : 1);
           break;
         case "record":
           if (event.what === "score") this.isBest = true;
-          if (event.what !== "pot") this.gold(event.what === "skin" ? `your thinnest, ${inMillimetres(event.value)} mm` : "new best");
+          if (event.what !== "pot") tell(event.what === "skin" ? `your thinnest, ${inMillimetres(event.value)} mm` : "new best", event.what === "skin" ? 2 : 4);
           break;
       }
     }
+    if (told) this.gold(told);
   }
 
   /** Somebody who learns the game has burst one, which costs nothing. The name of the game has to be gone before one can read. */
@@ -187,7 +197,7 @@ export class Hud {
     this.fly(gain, pot, ring);
     this.thinnest = Math.min(this.thinnest, skin);
     // As long as it is true, which is until the jelly is gone.
-    const told = stakes({ score: this.score.value, pot, skin: this.thinnest }, this.records.best);
+    const told = stakes({ score: this.score.value, pot, skin: this.thinnest, mould: this.mould, thinnest: this.keptThin }, this.records);
     if (told) this.gold(told, Infinity);
   }
 
@@ -211,8 +221,9 @@ export class Hud {
     this.pot.close(ring);
   }
 
-  private keep({ gain, score, peeled }: Extract<GameEvent, { kind: "kept" }>): void {
+  private keep({ gain, score, peeled, thinnest }: Extract<GameEvent, { kind: "kept" }>): void {
     this.coming = null;
+    this.keptThin = Math.min(this.keptThin, thinnest);
     this.hasKept = true;
     this.plain();
     this.tag.leave();
@@ -276,6 +287,7 @@ export class Hud {
     this.coming = null;
     this.tag.leave();
     this.score.set(0);
+    this.keptThin = Infinity;
     this.isBest = false;
     this.plain();
   }

@@ -9,7 +9,8 @@ import { isCalm, play, setCalm, spring } from "./motion";
 import { Panel } from "./panel";
 import { Photo } from "./photo";
 import { pixelsOf, shapeOf, zoomOf, type Point } from "./places";
-import type { Settings } from "./settings";
+import type { Keep, Settings } from "./settings";
+import { Shelf } from "./shelf";
 import { tubeLine } from "./tubes";
 import { begin, Help, inMillimetres, number } from "./words";
 import "./page.css";
@@ -60,9 +61,14 @@ export interface Page {
 const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg>`;
 const BARS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg>`;
 
-/** `game` is what the jelly is drawn on. */
-export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, hooks: PageHooks): Page {
-  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.onKeep), photo = new Photo(root, game, half, hooks.onPress);
+/** `game` is what the jelly is drawn on, and `keep` where pictures stay. */
+export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings: Settings, half: () => Spot, records: Records, keep: Keep, hooks: PageHooks): Page {
+  const help = new Help(() => records.runs), hud = new Hud(root, half, records, help, hooks.onKeep), photo = new Photo(root, game, half, records, keep, hooks.onPress);
+  const shelf = new Shelf(root, records, (mould) => {
+    hooks.onPress();
+    photo.view(mould);
+    shelf.mark(mould);
+  });
 
   const title = add(root, "title", "h1");
   title.setAttribute("aria-label", NAME.map(([word]) => word).join(" "));
@@ -149,8 +155,13 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
         photo.hide();
       }
       if (now === "title") {
-        const { score, skin } = records.best;
-        kept.innerHTML = score ? `<span>Best <b>${number(score)}</b></span>${skin === null ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
+        root.classList.remove("told");
+        shelf.fill();
+        shelf.mark(null);
+        const { score, skin } = records.best, isSeen = photo.open();
+        // What stands below the loupe need not be said twice.
+        kept.classList.toggle("alone", !photo.isShown);
+        kept.innerHTML = score ? `<span>Best <b>${number(score)}</b></span>${skin === null || isSeen ? "" : `<span>Thinnest <b>${inMillimetres(skin)} mm</b></span>`}` : "";
         if (!isCalm()) letters.forEach((letter, i) => play(letter, spring((p) => ({ transform: `translateY(${-50 * (1 - p)}%)`, opacity: Math.min(1, 2 * p) }), 1.3), { duration: 900, delay: 45 * i, fill: "backwards" }));
       }
       // The letters drip away, as thick as honey does.
@@ -158,16 +169,18 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     },
     hang: (order, grip) => hud.hang(order, grip),
     tell(tally, before) {
-      const { goal: near, isBest, how } = help.end(tally, before);
+      const { goal: near, isReached, how } = help.end(tally, before, records.shapes);
       total.set(0);
       total.roll(tally.score, 0.7);
       // Nobody has to see a large 0. What to do about it is large then.
       end.classList.toggle("nothing", tally.score === 0);
       judged.textContent = near;
-      judged.classList.toggle("gold", isBest);
+      judged.classList.toggle("gold", isReached);
       better.innerHTML = `<span>${how[0]}</span> <span>${how[1]}</span>`;
       says.textContent = `${tally.score} points. ${near}. ${how.join(" ")}`;
       root.classList.add("told");
+      shelf.fill(tally.news);
+      shelf.mark(null);
       photo.show();
       if (!isCalm()) play(end, spring((p) => ({ transform: `translateY(${-26 * (1 - p)}px) scale(${0.9 + 0.1 * p})` }), 1.2), { duration: 620 });
     },

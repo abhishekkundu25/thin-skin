@@ -1,3 +1,4 @@
+import type { MouldId } from "../../core/types.ts";
 import type { Command, GameEvent, JellyId, Rules, Spot } from "../contract.ts";
 import { giftAfter, levelOf } from "./levels.ts";
 import { createRecords, type Best, type Keep, type Records, type Tally } from "./records.ts";
@@ -25,6 +26,7 @@ export const gripOf = (pixels: number, isFinger: boolean): number => Math.min(GR
 /** The jelly that hangs there. */
 interface Hanging {
   readonly id: JellyId;
+  readonly mould: MouldId;
   /** How thin a cut has to be to count. */
   need: number;
   pot: number;
@@ -59,7 +61,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
 
   function hang(): void {
     const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs), id = ++ids;
-    hanging = { id, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
+    hanging = { id, mould: level.order.mould, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need, ...(level.times > 1 && { times: level.times }) }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
     wait = Infinity;
@@ -106,9 +108,9 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
 
   function keepIt(peeled: boolean): void {
     if (!hanging || phase !== "run" || !hanging.pot) return;
-    const gain = Math.round(hanging.pot * (peeled ? tuning.prize : 1)), skin = hanging.skin!, { at } = hanging;
-    tally = { ...tally, score: tally.score + gain, kept: tally.kept + 1, pot: Math.max(tally.pot, gain), skin: Math.min(tally.skin ?? Infinity, skin) };
-    events.push({ kind: "kept", gain, score: tally.score, thinnest: skin, peeled, at }, { kind: "dare", level: 0 });
+    const gain = Math.round(hanging.pot * (peeled ? tuning.prize : 1)), skin = hanging.skin!, { at, mould } = hanging, news = records.keep(mould, { skin, pot: gain, peeled });
+    tally = { ...tally, score: tally.score + gain, kept: tally.kept + 1, pot: Math.max(tally.pot, gain), skin: Math.min(tally.skin ?? Infinity, skin), news: news ? [...tally.news, news] : tally.news };
+    events.push({ kind: "kept", gain, score: tally.score, thinnest: skin, peeled, at, ...(news && { shapeRecord: mould, news: news.what }) }, { kind: "dare", level: 0 });
     // In the first run all of them would be broken all the time.
     if (records.runs > 0) {
       if (tally.score > bar.score) record("score", tally.score);
@@ -198,4 +200,4 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   };
 }
 
-const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0, farther: 0, pays: 0, ring: 0, toGift: 0, gift: "honey" });
+const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0, farther: 0, pays: 0, ring: 0, toGift: 0, gift: "honey", news: [] });

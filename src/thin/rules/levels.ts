@@ -28,6 +28,8 @@ export function sizeOf(mould: MouldId, half: Spot): number {
 
 /** Shapes that hang there from the first run on, and those that join them later, one with each run. */
 const PLAIN: readonly MouldId[] = ["dome", "cube", "pudding", "heart", "bear", "duck", "star", "egg", "bunny"], LATE: readonly MouldId[] = ["octopus", "wheel", "ring", "wedge"];
+/** All that there are, in the order in which one meets them. */
+export const SHAPES: readonly MouldId[] = [...PLAIN, ...LATE];
 /** Runs after which any of them can come first. Until then it is the dome, by which one learns. */
 const OPENS = 3;
 /** All of them clear, so that one sees the honey. The first one of a run has no colour at all. */
