@@ -122,7 +122,8 @@ vec3 dropSeen(vec3 point, vec3 view, vec3 normal, vec3 back, float thick, int me
   if (leaving == vec3(0.0)) leaving = inward;
   float across = max(-dot(view, normal), 0.0), body2 = 1.0 - exp(-7.0 * thick);
   // The lamp stands behind it, so its upper edges are the brightest. While it is fresh it has light of its own.
-  float lit = uLamp * (0.14 + 0.60 * smoothstep(-0.2, 1.0, dot(normal, uToLamp))) + uMolten * (0.42 + 0.55 * (1.0 - across));
+  float rim = 1.0 - across, up = 0.5 + 0.5 * dot(normal, uToLamp);
+  float lit = uLamp * (0.14 + 0.60 * smoothstep(-0.2, 1.0, dot(normal, uToLamp))) + uMolten * (0.20 + 0.34 * up * up + 0.62 * rim * rim);
   vec3 body = behindIt(point, leaving, 1.5) * exp(-dye * (thick + 0.12)) * (1.0 - 0.6 * body2) + goldOf(dye, thick) * (lit + 0.5 * luminance(glowsAt(point))) * body2;
   return body + min(roomAt(reflect(view, normal), 0.6), vec3(12.0)) * (0.045 + fresnel(across, 1.45));
 }
@@ -250,8 +251,7 @@ void main() {
     if (kind == 1) mirrored *= min(1.0, 0.030 / (shine * luminance(mirrored) + 1e-3));
     light = light * (1.0 - shine) + mirrored * shine;
     float edge = smoothstep(0.015, 0.25, turned);
-    light += edge * (0.35 * roomAt(reflect(view, bevel), 3.0) + 0.10 * roomAt(uToLamp, 4.0));
-    light += rim * 0.10 * roomAt(uToLamp, 4.0);
+    light += edge * (0.35 * roomAt(reflect(view, bevel), 3.0) + 0.10 * roomAt(uToLamp, 4.0)) + rim * 0.10 * roomAt(uToLamp, 4.0) + 0.22 * max(edge, rim) * glowsAt(point);
 #ifndef PLAIN
     light += onFresh(frontRest.xyz, max(edge, rim));
 #endif

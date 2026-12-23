@@ -24,7 +24,9 @@ export const RUN = 0.42, ROUND = 0.75;
 
 /** The lamp after a burst: how dark it gets, how long the flood of light is held first, how soon it is dark then, and light again for the next. */
 export const DARK = { lamp: 0.16, held: 0.30, falls: 3.2, comes: 9 } as const;
-/** How strong the light is that floods the room, how soon it is gone, and how long honey that runs out still shines. */
-export const FLOOD = { power: 0.62, fades: 2.1, molten: 0.9 } as const;
+/** How strong the light is that floods the room, for a burst and for a peeled jelly, how soon it is gone, and how long honey that runs out still shines. */
+export const FLOOD = { power: 0.62, peeled: 0.30, fades: 2.1, molten: 0.9 } as const;
+/** How long the light stands still around a jelly that is peeled. */
+export const PEELED = 0.45;
 /** How much brighter the lamp gets for a moment: for a jelly that is kept, one that is peeled, and a record. */
-export const SWELL = { kept: 0.35, peeled: 0.9, record: 0.45, fades: 2.4 } as const;
+export const SWELL = { kept: 0.35, peeled: 0.45, record: 0.45, fades: 2.0 } as const;

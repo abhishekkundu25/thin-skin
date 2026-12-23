@@ -7,7 +7,7 @@ import { Trail } from "./trail";
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 type Rgb = readonly [number, number, number];
 
-const GOLD: Rgb = [1, 0.74, 0.28], PALE: Rgb = [1, 0.92, 0.74];
+const GOLD: Rgb = [1, 0.74, 0.28], PALE: Rgb = [1, 0.92, 0.74], EMBER: Rgb = [1, 0.56, 0.14];
 /** What floods the room when a liquid gets out, as light and not as the screen shows it. */
 const FLOODS: Record<string, Rgb> = { honey: [1, 0.40, 0.055], cherry: [1, 0.07, 0.06], raspberry: [0.10, 0.34, 1] };
 const clamp = (x: number): number => Math.max(0, Math.min(1, x));
@@ -156,16 +156,23 @@ class Show implements Picture {
   }
 
   private keep({ at, peeled, gain }: Of<"kept">): void {
-    const { overlay, half } = this.stage, much = clamp(Math.log10(1 + Math.max(0, gain)) / 4);
+    const { overlay, half, mood } = this.stage, much = clamp(Math.log10(1 + Math.max(0, gain)) / 4);
     this.hangs = false;
     this.swell = peeled ? feel.SWELL.peeled : feel.SWELL.kept;
-    overlay.add({ kind: Light.Ring, ...at, size: peeled ? 5.2 : 2.6 + 1.4 * much, life: peeled ? 1.0 : 0.5, color: GOLD, power: 0.7 });
-    overlay.add({ kind: Light.Glow, ...at, size: peeled ? 6 : 3.4, life: peeled ? 1.1 : 0.45, color: GOLD, power: peeled ? 0.55 : 0.38 });
+    if (peeled) {
+      // Honey stands in the light in a mere skin. The whole room is lit by it, and a glint runs around every edge.
+      mood.flood.at.set(0, 0);
+      mood.flood.color.setRGB(...FLOODS.honey!).multiplyScalar(feel.FLOOD.peeled);
+      this.held = feel.PEELED;
+      this.lampAt(2, { x: 0, y: 0 }, GOLD, 1.8);
+      overlay.add({ kind: Light.Star, x: 0, y: 0, size: 0.9 * half.y, life: 0.9, color: GOLD, power: 0.8 });
+      overlay.add({ kind: Light.Ring, x: 0, y: 0, size: 4.6, life: 1.1, color: PALE, power: 0.5 });
+    } else overlay.add({ kind: Light.Star, ...at, size: 0.8 + 0.9 * much, life: 0.3, color: GOLD });
     // What it leaves behind goes up after it.
-    const many = Math.round(peeled ? 46 : 14 + 16 * much);
+    const many = Math.round(peeled ? 60 : 16 + 20 * much);
     for (let i = 0; i < many; i++) {
-      const angle = 6.283 * Math.random(), out = 0.4 + 1.4 * Math.random();
-      overlay.add({ kind: Light.Glint, x: at.x + out * Math.cos(angle), y: at.y + out * Math.sin(angle), dx: 1.6 * Math.cos(angle), dy: half.y * (0.8 + 1.5 * Math.random()), size: 0.014 + 0.022 * Math.random(), life: (peeled ? 0.9 : 0.45) + 0.5 * Math.random(), color: i % 3 ? GOLD : PALE, power: 0.95, wait: 0.1 * Math.random(), fall: 2 });
+      const angle = 6.283 * Math.random(), out = 0.3 + 1.5 * Math.sqrt(Math.random());
+      overlay.add({ kind: Light.Glint, x: out * Math.cos(angle), y: out * Math.sin(angle), dx: 0.8 * Math.cos(angle), dy: half.y * (0.5 + 1.8 * Math.random()), size: 0.010 + 0.016 * Math.random(), life: (peeled ? 1 : 0.4) + 0.5 * Math.random(), color: i % 3 ? GOLD : PALE, power: 0.9, wait: (peeled ? 0.5 : 0.12) * Math.random(), fall: 2 });
     }
     this.thinnest = Infinity;
   }
@@ -185,8 +192,8 @@ class Show implements Picture {
     mood.flood.color.setRGB(...(FLOODS[liquid] ?? FLOODS.honey!)).multiplyScalar(feel.FLOOD.power);
     this.lampAt(2, at, color, 2.6);
     overlay.add({ kind: Light.Flash, x: from.x - 0.2 * dx, y: from.y - 0.2 * dy, dx: 1.4 * dx, dy: 1.4 * dy, size: 0.24, life: 0.16, color: PALE });
-    overlay.add({ kind: Light.Glow, ...at, size: 0.95 * this.stage.half.y, life: 0.8, color, power: 0.6 });
-    overlay.add({ kind: Light.Glow, ...at, size: 1.3, life: 0.2, color: PALE, power: 0.8 });
+    overlay.add({ kind: Light.Glow, ...at, size: 4.2, life: 0.7, color: EMBER, power: 0.5 });
+    overlay.add({ kind: Light.Glow, ...at, size: 1.2, life: 0.16, color: PALE, power: 0.8 });
     // Along the blade, and to both sides of it.
     for (let i = 0; i < 34; i++) {
       const side = i % 2 ? 1 : -1, out = 1.5 + 7 * Math.random() ** 1.6, drawn = 0.12 * speed * Math.random() + 3 * (Math.random() - 0.3), wide = 0.7 * (Math.random() - 0.5);

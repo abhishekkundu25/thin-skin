@@ -88,7 +88,7 @@ export interface Stage {
   /** Its surface has changed. */
   updateBody(id: number): void;
   removeBody(id: number): void;
-  /** How the inside of a body is bent, which its surface does not tell. Whoever does not say it gets it straight. */
+  /** How the inside of a body is bent, which its surface does not tell. It counts until the next `updateBody`, and without it the inside is straight. */
   setInterior(id: number, interior: Interior): void;
   setLiquids(liquids: Pick<Liquids, "version" | "film" | "drops" | "viewOf" | "thermostat"> & { coarse: boolean }): void;
   /** One of the DETAILS, or null to let the frame rate choose. Takes effect at once. */
@@ -342,6 +342,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     shared.uShine.value = mood.shine;
     shared.uDare.value = mood.dare;
     shared.uMolten.value = mood.molten;
+    shared.uInteriorCore.value = inside && !inside.isOld ? cores.slotOf(inside.id) : -1;
     showHanging();
     const [first, second] = layers as [typeof layers[0], typeof layers[0]];
     peel(first.front, null, firstFront, NOTHING_IN_FRONT);
@@ -379,7 +380,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   function showHanging(): void {
     const pose = hanging && liquids?.viewOf(hanging.id)?.pose, { fresh, need } = mood;
     if (!pose) return overlay.setGoal(null);
-    if (overlay.goal > 0.005) goalLine(honeyPoints(hanging!.mould), pose, inside?.id === hanging!.id ? inside.interior : null, eye, need / MM, goalAt);
+    if (overlay.goal > 0.005) goalLine(honeyPoints(hanging!.mould), pose, inside?.id === hanging!.id && !inside.isOld ? inside.interior : null, eye, need / MM, goalAt);
     overlay.setGoal(overlay.goal > 0.005 ? goalAt : null);
     shared.uRun.value.set(fresh.run, fresh.running, fresh.around, fresh.glinting);
     if (fresh.running + fresh.glinting === 0) return;
@@ -492,8 +493,8 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     liquids = given;
   }
 
-  /** The body whose inside is known, and how that is. */
-  let inside: { readonly id: number; readonly interior: Interior } | null = null;
+  /** The body whose inside is known, and how that is. It only counts until its surface moves on without it. */
+  let inside: { readonly id: number; readonly interior: Interior; isOld: boolean } | null = null;
 
   /** The jelly with honey that has come last, or was cut last, and the faces that cuts have left on it. */
   let hanging: { readonly id: number; readonly mould: MouldId } | null = null, cutFaces: Face[] = [];
@@ -516,7 +517,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     herd.remove(id);
     cores.remove(id);
     if (hanging?.id === id) hanging = null;
-    if (inside?.id === id) (inside = null), (shared.uInteriorCore.value = -1);
+    if (inside?.id === id) inside = null;
     moved = true;
   }
 
@@ -547,12 +548,12 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       if (!bodies.has(id)) return;
       herd.move(id);
       moved = true;
+      if (inside?.id === id) inside.isOld = true;
     },
     setInterior(id, given) {
-      const { from, size, count, rest } = given, core = cores.slotOf(id);
-      if (count !== INTERIOR || core < 0) return;
-      inside = { id, interior: given };
-      shared.uInteriorCore.value = core;
+      const { from, size, count, rest } = given;
+      if (count !== INTERIOR) return;
+      inside = { id, interior: given, isOld: false };
       shared.uInteriorFrom.value.set(...from);
       shared.uInteriorSize.value.set(...size);
       for (let i = 0; i < rest.length; i++) interiorData[i] = THREE.DataUtils.toHalfFloat(rest[i]!);
