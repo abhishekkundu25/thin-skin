@@ -1,3 +1,5 @@
+import type { LiquidId } from "../contract.ts";
+
 /** What stays after a run. The page gives a place to keep it, such as the storage of the browser. */
 export interface Keep {
   read(): string | null;
@@ -19,6 +21,13 @@ export interface Tally extends Best {
   /** The pot that was lost at its end, and by how many millimetres. */
   readonly lost: number;
   readonly deep: number;
+  /** How much farther out the last cut would have been a good one, and what it would have paid then. */
+  readonly farther: number;
+  readonly pays: number;
+  /** How far the ring was closed at its end, how many jellies were left to keep until the next gift, and what is in that. */
+  readonly ring: number;
+  readonly toGift: number;
+  readonly gift: LiquidId;
 }
 
 export interface Records {

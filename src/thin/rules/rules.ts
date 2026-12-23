@@ -1,7 +1,7 @@
 import type { Command, GameEvent, JellyId, Rules, Spot } from "../contract.ts";
-import { levelOf } from "./levels.ts";
+import { giftAfter, levelOf } from "./levels.ts";
 import { createRecords, type Best, type Keep, type Records, type Tally } from "./records.ts";
-import { ADMIRED, AGAIN, BURST, GRIP, NAMES, NEXT, TUNING, type Tuning } from "./tuning.ts";
+import { ADMIRED, AGAIN, BESIDE, BURST, GRIP, NAMES, NEXT, TUNING, type Tuning } from "./tuning.ts";
 
 type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 
@@ -32,6 +32,8 @@ interface Hanging {
   times: number;
   /** The thinnest of the cuts that counted. */
   skin: number | null;
+  /** How far the ring is closed. */
+  ring: number;
   at: Spot;
 }
 
@@ -49,13 +51,15 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   let commands: Command[] = [], events: GameEvent[] = [];
 
   const worth = (skin: number) => (tuning.worth * grip) / (skin + tuning.least * grip);
+  /** What was thin already pays only for how much thinner it got. */
+  const gainOf = (times: number, skin: number, before: number, wobble = 0) => Math.round(times * Math.max(tuning.floor, (worth(skin) - worth(before)) * (1 + tuning.moving * wobble)));
   const learns = () => records.runs === 0 && tally.kept === 0;
   /** How far the ring is closed that says how thin a jelly is all around. */
   const ringOf = (bare: number) => Math.min(1, bare / (tuning.peeled - tuning.wide * grip)) ** tuning.evenly;
 
   function hang(): void {
     const level = levelOf(++number, seed, half, grip, heat, tuning, records.runs === 0), id = ++ids;
-    hanging = { id, need: level.need, pot: 0, times: level.times, skin: null, at: { x: 0, y: 0 } };
+    hanging = { id, need: level.need, pot: 0, times: level.times, skin: null, ring: 0, at: { x: 0, y: 0 } };
     commands.push({ kind: "hang", order: { id, ...level.order } });
     events.push({ kind: "goal", id, number, need: level.need, ...(level.times > 1 && { times: level.times }) }, { kind: "heat", level: Math.min(1, heat / tuning.heat.full) }, { kind: "dare", level: 0 });
     wait = Infinity;
@@ -85,8 +89,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     const { skin, at, wobble } = event, counts = skin <= hanging.need;
     let gain = 0;
     if (counts) {
-      // What was thin already pays only for how much thinner it got.
-      gain = Math.round(hanging.times * Math.max(tuning.floor, (worth(skin) - worth(event.before)) * (1 + tuning.moving * wobble)));
+      gain = gainOf(hanging.times, skin, event.before, wobble);
       hanging.pot += gain;
       hanging.times++;
       hanging.skin = Math.min(hanging.skin ?? Infinity, skin);
@@ -95,7 +98,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
     hanging.at = at;
     heat += counts ? tuning.heat.cut : tuning.heat.rough;
     tally = { ...tally, cuts: tally.cuts + 1 };
-    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null, ring = ringOf(event.bare);
+    const word = counts ? (NAMES.find(({ below }) => skin < below)?.name ?? null) : null, ring = (hanging.ring = ringOf(event.bare));
     events.push({ kind: "pot", pot: hanging.pot, gain, times: hanging.times, can: hanging.pot > 0, skin, at, word, need: hanging.need, ring });
     events.push({ kind: "dare", level: stake(hanging) });
     if (ring === 1) keepIt(true);
@@ -127,7 +130,7 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
 
   function burst(event: Of<"burst">): void {
     if (!hanging || event.id !== hanging.id || phase === "over") return;
-    const { pot } = hanging, { deep, at } = event;
+    const { pot, times, need, ring } = hanging, { deep, at, before = Infinity } = event;
     hanging = null;
     commands.push({ kind: "time", pace: BURST.held, over: 0.03 });
     held = BURST.seconds;
@@ -137,7 +140,8 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       [wait, anew] = [AGAIN, true];
       return;
     }
-    tally = { ...tally, lost: pot, deep };
+    const skin = Math.min(need, grip * BESIDE.most, Math.max(grip * BESIDE.least, deep));
+    tally = { ...tally, lost: pot, deep, farther: deep + skin, pays: gainOf(times, skin, before), ring, ...giftAfter(number, tuning) };
     phase = "over";
     records.add(tally);
     events.push({ kind: "lost", pot, deep, score: tally.score, at }, { kind: "run", phase, score: tally.score, best: records.best.score, kept: tally.kept });
@@ -194,4 +198,4 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
   };
 }
 
-const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0 });
+const empty = (): Tally => ({ score: 0, skin: null, pot: 0, cuts: 0, kept: 0, lost: 0, deep: 0, farther: 0, pays: 0, ring: 0, toGift: 0, gift: "honey" });

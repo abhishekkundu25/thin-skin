@@ -28,7 +28,9 @@ const TOLD = 2;
 /** How far that is closed when it is told. */
 const HALF = 0.5;
 /** The part of the record from which one wants to know how much was missing. */
-const CLOSE = 0.5;
+const CLOSE = 0.8;
+/** How far the ring has to be closed for one or two more cuts to close it, and up to how many millimetres a burst was a near miss. */
+const RING = { one: 0.9, two: 0.75 } as const, MISS = 1.5;
 
 /** What there is to win or to lose now: records that fall if the jelly at hand is kept. Null if there are none. */
 export function stakes({ score, pot, skin }: { readonly score: number; readonly pot: number; readonly skin: number }, best: Best): string | null {
@@ -36,12 +38,22 @@ export function stakes({ score, pot, skin }: { readonly score: number; readonly 
   return best.skin !== null && skin < best.skin ? "your thinnest if you keep it" : null;
 }
 
-/** How far a run was from the best one, which it had to beat. */
-export function verdict({ score, lost }: Pick<Tally, "score" | "lost">, { score: best }: Pick<Best, "score">): { readonly text: string; readonly isBest: boolean } {
-  if (score > best) return { text: best ? "New best" : "", isBest: best > 0 };
-  if (score + lost > best) return { text: "A new best was in the pot", isBest: false };
-  if (score === best) return { text: best ? "Exactly your best" : "", isBest: false };
-  return { text: score >= CLOSE * best ? `${number(best - score)} short of your best` : `Your best is ${number(best)}`, isBest: false };
+/** What one reads after a run. */
+export interface Ending {
+  /** What was reached, or else the nearest thing to go for. */
+  readonly goal: string;
+  readonly isBest: boolean;
+  /** How to cut better than the last time, and what that is good for. */
+  readonly how: readonly [string, string];
+}
+
+/** The nearest thing to go for, however far away the best run was. */
+function nearest({ score, lost, ring, toGift, gift }: Tally, best: number): string {
+  if (best && score >= CLOSE * best) return score === best ? "Exactly your best" : `${number(best - score)} short of your best`;
+  if (ring >= RING.two) return ring >= RING.one ? "One more thin side closes the ring" : "Two more thin sides close the ring";
+  const honey = `${gift === "cherry" ? "red" : "blue"} honey`;
+  if (toGift) return `${toGift === 1 ? "One more jelly" : "Two more jellies"}, then ${honey} ×2`;
+  return lost ? `Keep would have saved the ${honey}` : `Keep the ${honey} after one good cut`;
 }
 
 /**
@@ -87,14 +99,15 @@ export class Help {
     return need > THICK ? "Cut off a slice" : this.isStuck ? "Cut inside the dashed line" : "Cut inside the line";
   }
 
-  /** After a run: how to do it better, and what it cost. */
-  end({ deep, lost, score }: Pick<Tally, "deep" | "lost" | "score">): readonly string[] {
+  /** After a run, which had to beat the best one before it. */
+  end(tally: Tally, { score: best }: Pick<Best, "score">): Ending {
+    const { score, lost, deep, farther, pays } = tally, isBest = best > 0 && score > best, away = (skin: number) => `${inMillimetres(skin)} mm farther ${this.isNew ? "from the honey" : "out"}`;
     this.thick = 0;
     this.spilled = lost > score ? this.spilled + 1 : 0;
-    const isLong = this.isNew || this.spilled >= AGAIN;
-    return [
-      this.isNew ? `Next time ${inMillimetres(deep)} mm farther from the honey` : `${inMillimetres(deep)} mm farther out next time`,
-      ...(lost ? [isLong ? `Keep would have saved ${number(lost)} points` : `${number(lost)} points spilled`] : []),
-    ];
+    // What a good hand could have done there. Where it went far too deep, that is no use to anybody.
+    const how = deep < MISS ? ([away(farther), `pays ${number(pays)}`] as const) : ([away(deep), "next time"] as const);
+    if (isBest) return { goal: `New best, ${number(score - best)} above the old one`, isBest, how };
+    if (best && score + lost > best) return { goal: "Keep would have made it a new best", isBest, how };
+    return { goal: lost && (this.isNew || this.spilled >= AGAIN) ? `Keep would have saved ${number(lost)} points` : nearest(tally, best), isBest, how };
   }
 }

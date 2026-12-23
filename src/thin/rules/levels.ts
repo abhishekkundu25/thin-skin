@@ -34,6 +34,11 @@ const FLAVOURS = ["rose", "mint", "lilac", "sea", "smoke", "glass"];
 /** What is in the last one of each set, so that one sees that it is a gift. */
 const GIFTS: readonly LiquidId[] = ["cherry", "raspberry"];
 
+/** How many jellies are left to keep, from this one on, until a gift comes, and what is in it. */
+export function giftAfter(number: number, { set }: Tuning): { readonly toGift: number; readonly gift: LiquidId } {
+  return { toGift: set.length - 1 - ((number - 1) % set.length), gift: GIFTS[Math.floor((number - 1) / set.length) % GIFTS.length]! };
+}
+
 /** The shapes of a run, none twice in a row. */
 function shapeOf(seed: number, number: number): MouldId {
   if (number === 1) return "dome";

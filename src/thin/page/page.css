@@ -479,19 +479,6 @@ body {
 [data-showing="title"] .goal {
   opacity: 1;
 }
-/* What a touch does after a burst. */
-.next {
-  left: 0;
-  right: 0;
-  bottom: calc(var(--bottom) + 36px * var(--k));
-  text-align: center;
-  font-weight: 600;
-  opacity: 0;
-  transition: opacity 0.25s;
-}
-.told[data-showing="burst"] .next {
-  opacity: 0.9;
-}
 .kept {
   left: 0;
   right: 0;
@@ -573,24 +560,44 @@ body {
 .end .judged {
   margin-top: 0.1em;
   font-size: 1.2em;
+  transition: opacity 0.3s;
 }
 .end .judged.gold {
   color: var(--gold);
   font-weight: 650;
 }
-.end .lost {
+.end .better {
   margin-top: 0.35em;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 1.3em;
-  color: var(--ink);
+  transition: opacity 0.3s;
 }
-.end .lost span + span {
+.end .better span {
+  display: inline-block;
+}
+.end .better span + span {
   color: var(--gold);
 }
-[data-shape="tall"] .end .lost {
+/* When it is told how to go on, only the larger one of the two stays. */
+.hinted .end:not(.nothing) .better,
+.hinted .end.nothing .judged {
+  opacity: 0;
+}
+/* A run without points. */
+.end.nothing {
+  display: flex;
   flex-direction: column;
+}
+.end.nothing .total {
+  display: none;
+}
+.end.nothing .better {
+  order: -1;
+  margin: 0.3em auto 0.4em;
+  font-size: calc(30px * var(--k));
+  font-weight: 600;
+  line-height: 1.15;
+}
+[data-shape="tall"] .end.nothing .better span {
+  display: block;
 }
 [data-shape="wide"] .end {
   top: 3.5vh;

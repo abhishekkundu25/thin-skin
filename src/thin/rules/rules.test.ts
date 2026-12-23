@@ -33,8 +33,8 @@ function table(keep: Keep | undefined = memory(), game: Game = createRules(keep)
       step();
       return last("pot")!;
     },
-    burst(deep = 0.4) {
-      heard.push({ kind: "burst", time: 0, id, at, from: at, to: at, speed: 9, deep, thinnest: 1, liquid: "honey", flavour: "glass" });
+    burst(deep = 0.4, before = 1e9) {
+      heard.push({ kind: "burst", time: 0, id, at, from: at, to: at, speed: 9, deep, before, thinnest: 1, liquid: "honey", flavour: "glass" });
       step();
     },
     keep() {
@@ -179,6 +179,39 @@ describe("a burst", () => {
     one.step();
     expect(one.last("run")).toMatchObject({ phase: "ready", score: 0 });
     expect(one.last("goal")!.number).toBe(1);
+  });
+
+  it("tells what the same cut just beside the honey would have paid, and never too much", () => {
+    /** What a third cut pays after two others, by what it leaves and by what the end of the run says of a burst. */
+    const third = (deep: number, before?: number) => {
+      const burst = table(), good = table();
+      for (const one of [burst, good]) one.cut(2), one.cut(1);
+      burst.burst(deep, before);
+      const { farther, pays } = burst.game.tally;
+      return { farther, pays, really: good.cut(farther - deep, { before: before ?? 1e9 }).gain };
+    };
+    // As thin as it was deep, but no thinner and no thicker than a hand can do.
+    expect(third(0.2).farther).toBeCloseTo(0.4);
+    expect(third(0.001).farther).toBeCloseTo(0.081);
+    expect(third(1.1).farther).toBeCloseTo(1.35);
+    for (const deep of [0.001, 0.2, 1.1]) for (const before of [1e9, 0.9]) {
+      const { pays, really } = third(deep, before);
+      expect(pays).toBe(really);
+    }
+    // Where it was thin already there is less to win.
+    expect(third(0.2, 0.3).pays).toBeLessThan(0.5 * third(0.2).pays);
+  });
+
+  it("tells how many jellies were left to the next gift, and how far the ring was closed", () => {
+    const one = table(), { length } = TUNING.set;
+    for (let i = 0; i < length + 1; i++) one.cut(0.3), one.keep(), one.step(0.5);
+    const { ring } = one.cut(0.4, { bare: 0.3 });
+    one.burst();
+    expect(one.game.tally).toMatchObject({ toGift: length - 2, gift: "raspberry", ring });
+    const last = table();
+    for (let i = 0; i < length - 1; i++) last.cut(0.3), last.keep(), last.step(0.5);
+    last.burst();
+    expect(last.game.tally).toMatchObject({ toGift: 0, gift: "cherry" });
   });
 
   it("costs nothing before somebody has kept their first jelly ever", () => {

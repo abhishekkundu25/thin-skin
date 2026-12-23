@@ -48,6 +48,12 @@ export const NEXT = 0.12, ADMIRED = 0.8, AGAIN = 1.1;
 /** How fast time runs in a burst: nearly not at first, for so many real seconds, and then as slowly as thick honey. */
 export const BURST = { held: 0.14, seconds: 0.3, then: 0.26 } as const;
 
+/**
+ * After a burst it is told what the same cut just beside the honey would have paid. It would have left as much skin as the blade
+ * was too deep, but at least and at most so many millimetres for each step of the grip: a cut that this hand can make.
+ */
+export const BESIDE = { least: 0.08, most: 0.25 } as const;
+
 /** What a skin is called, from this many millimetres down. Each is half as thick as the one before. */
 export const NAMES = [
   { below: 0.1, name: "thin as a ghost" },

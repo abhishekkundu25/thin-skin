@@ -7,7 +7,8 @@ import { setLine } from "./letters.ts";
 import { Pulse } from "./phone.ts";
 import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
-import { Help, inMillimetres, stakes, verdict } from "./words.ts";
+import type { Tally } from "../rules/records.ts";
+import { Help, inMillimetres, stakes } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -48,15 +49,31 @@ test("a number is told in tenths, below one in hundredths, and what is there is 
   expect([12.34, 3, 1.04, 0.996, 0.994, 0.5, 0.021, 0.004].map(inMillimetres)).toEqual(["12.3", "3.0", "1.0", "1.0", "0.99", "0.50", "0.02", "0.01"]);
 });
 
-test("the end says how far from the best it was, how deep, and what was spilled", () => {
-  const says = (score: number, best: number, lost = 0) => verdict({ score, lost }, { score: best });
-  expect(says(900, 0, 50)).toEqual({ text: "", isBest: false });
-  expect(says(900, 800)).toEqual({ text: "New best", isBest: true });
-  expect(says(900, 900).text).toBe("Exactly your best");
-  expect(says(900, 1200, 300).text).toBe("300 short of your best");
-  expect(says(900, 1200, 301).text).toBe("A new best was in the pot");
-  expect(says(100, 12000).text).toBe("Your best is 12\u2009000");
+const tally = (more: Partial<Tally> = {}): Tally => ({ score: 900, skin: 0.5, pot: 400, cuts: 9, kept: 3, lost: 50, deep: 0.42, farther: 0.73, pays: 606, ring: 0, toGift: 1, gift: "cherry", ...more });
 
+test("the end names the nearest thing to go for, never one that is far away", () => {
+  const says = (more: Partial<Tally>, best: number) => new Help(() => 10).end(tally(more), { score: best }).goal;
+  expect(new Help(() => 10).end(tally(), { score: 700 })).toMatchObject({ goal: "New best, 200 above the old one", isBest: true });
+  expect(says({ lost: 300 }, 1100)).toBe("Keep would have made it a new best");
+  expect(says({ score: 900, lost: 0 }, 900)).toBe("Exactly your best");
+  expect(says({}, 1100)).toBe("200 short of your best");
+  // From here on the best is out of reach, and something nearer counts.
+  expect(says({}, 1200)).toBe("One more jelly, then red honey ×2");
+  expect(says({ toGift: 2, gift: "raspberry" }, 12_000)).toBe("Two more jellies, then blue honey ×2");
+  expect(says({ toGift: 0 }, 12_000)).toBe("Keep would have saved the red honey");
+  expect(says({ toGift: 0, lost: 0 }, 12_000)).toBe("Keep the red honey after one good cut");
+  expect(says({ ring: 0.8 }, 12_000)).toBe("Two more thin sides close the ring");
+  expect(says({ ring: 0.93 }, 12_000)).toBe("One more thin side closes the ring");
+  // The first run has nothing to beat.
+  expect(says({}, 0)).toBe("One more jelly, then red honey ×2");
+});
+
+test("and what the last cut would have paid a little farther out, if it was a near miss", () => {
+  const how = (more: Partial<Tally>, runs = 10) => new Help(() => runs).end(tally(more), { score: 0 }).how.join(" ");
+  expect(how({})).toBe("0.73 mm farther out pays 606");
+  expect(how({}, 1)).toBe("0.73 mm farther from the honey pays 606");
+  expect(how({ deep: 8.3 })).toBe("8.3 mm farther out next time");
+  expect(how({ deep: 8.3 }, 1)).toBe("8.3 mm farther from the honey next time");
 });
 
 test("every text says what to do, in a sentence for who is new, and in a word for who knows", () => {
@@ -66,14 +83,12 @@ test("every text says what to do, in a sentence for who is new, and in a word fo
   expect(help.order(4.4)).toBe("Cut inside the dashed line");
   expect(says(help.counts(3.3, null))).toBe("3.3 mm thinner pays more");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer to the honey");
-  expect(help.end({ deep: 0.42, lost: 640, score: 100 })).toEqual(["Next time 0.42 mm farther from the honey", "Keep would have saved 640 points"]);
+  expect(help.end(tally({ lost: 640, score: 100 }), { score: 0 }).goal).toBe("Keep would have saved 640 points");
   runs = 10;
   expect(says(help.counts(3.3, null))).toBe("3.3 mm");
   expect(says(help.counts(0.3, "thin as silk"))).toBe("0.30 mm thin as silk");
   expect(help.order(4.4)).toBe("Cut inside the line");
   expect(says(help.tooThick(5.7, 4.4))).toBe("cut 1.3 mm closer");
-  expect(help.end({ deep: 0.42, lost: 640, score: 1000 })).toEqual(["0.42 mm farther out next time", "640 points spilled"]);
-  expect(help.end({ deep: 0.42, lost: 0, score: 1000 })).toEqual(["0.42 mm farther out next time"]);
 });
 
 test("twice it is told what the ring is for, once it is half closed, and that is all there is to read then", () => {
@@ -90,8 +105,8 @@ test("help comes back when somebody fails at the same thing twice, and goes agai
   help.counts(2, null);
   expect([help.order(4), below()]).toEqual(["Cut inside the line", "closer"]);
   // Twice more was spilled than kept.
-  const end = (lost: number, score: number) => help.end({ deep: 1, lost, score })[1];
-  expect([end(500, 100), end(500, 100), end(50, 900), end(500, 100)]).toEqual(["500 points spilled", "Keep would have saved 500 points", "50 points spilled", "500 points spilled"]);
+  const end = (lost: number, score: number) => help.end(tally({ lost, score }), { score: 9000 }).goal, gift = "One more jelly, then red honey ×2";
+  expect([end(500, 100), end(500, 100), end(50, 900), end(500, 100)]).toEqual([gift, "Keep would have saved 500 points", gift, gift]);
 });
 
 test("a record that is within reach is told once it would fall, and never to a newcomer", () => {
