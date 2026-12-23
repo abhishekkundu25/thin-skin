@@ -8,7 +8,7 @@ import { RemoteLiquids } from "../../liquid/remote";
 import { stiffnessOf, type Stiffness } from "../../physics/material";
 import type { Stage } from "../../render/stage";
 import { FLAVOURS, LIQUIDS, type Flavour } from "../../render/flavours";
-import { MM, PEELED, type Bench, type Command, type GameEvent, type Order, type Spot } from "../contract";
+import { MM, PEELED, type Bench, type Command, type GameEvent, type LiquidId, type Order, type Spot } from "../contract";
 import { Blade, type Line, type Seen } from "./blade";
 import * as feel from "./feel";
 import { clearanceOf, gapOf, honeyOf, Lodging, type Honey, type Vec } from "./honey";
@@ -40,6 +40,8 @@ const BLADE_BEAT = 0.05;
 const TAP = 0.5;
 /** Millimetres by which a plane may move for a clean face, in this order. Above 0 is away from the honey. */
 const NUDGES = [0, 0.02, -0.02, 0.05, 0.1, -0.05, 0.2] as const;
+/** Honey that falls out of the picture is told when it is this part of a pocket, and so many seconds after the last. */
+const DROP = 0.02, DROP_BEAT = 0.12;
 /** So far beyond the side of the picture something is gone. */
 const BEYOND = 0.4;
 
@@ -84,6 +86,8 @@ export class JellyBench implements Bench {
   private jelly: Jelly | null = null;
   private leaving: Leaving[] = [];
   private wreck: Wreck | null = null;
+  /** Where the honey that is loose came from, what it is, and how much it was. */
+  private last: { readonly x: number; readonly liquid: LiquidId; readonly much: number } | null = null;
   private events: GameEvent[] = [];
   private pace = 1;
   /** Where the pace goes to, and how much it changes in a real second. */
@@ -93,6 +97,8 @@ export class JellyBench implements Bench {
   /** Seconds for which liquid was too late, less those in which it was not. */
   private lateness = 0;
   private bladeBeat = 0;
+  /** All honey there was in the last frame, how much has left the picture since that was told, and when that was. */
+  private honey = { volume: 0, fallen: 0, told: 0 };
   /** Whether this stroke has cut something. */
   private hasCut = false;
   private look_: Seen | null = null;
@@ -134,7 +140,7 @@ export class JellyBench implements Bench {
         this.pieces.clear();
         this.flight.clear();
         this.liquids.clear();
-        this.jelly = this.wreck = this.look_ = null;
+        this.jelly = this.wreck = this.look_ = this.last = null;
         this.leaving = [];
         this.blade.forget();
         return;
@@ -187,6 +193,9 @@ export class JellyBench implements Bench {
       this.practise(i);
       if (i % 12 === 3) draw();
     }
+    // Only the last of these pictures is ever shown, and nothing is to be in that.
+    this.obey({ kind: "clear" });
+    draw();
     const end = performance.now() + LONGEST_WAIT;
     for (let i = 0; this.rehearsing && i < REHEARSED && performance.now() < end; ) {
       await new Promise((done) => setTimeout(done, 0));
@@ -277,6 +286,7 @@ export class JellyBench implements Bench {
     if (jelly && !jelly.isReady && jelly.age >= feel.COME.ready) this.welcome(jelly);
     liquids.step(dt, bodiesOf(pieces.values()), fall);
     liquids.flush(pieces.values());
+    this.tellFallen();
     if (liquids.lag === 0 || this.coarse) return;
     // Then it stays so. A change to and fro would show.
     this.lateness = Math.max(0, this.lateness + dt * Math.sign(liquids.lag / dt - LATE));
@@ -373,7 +383,8 @@ export class JellyBench implements Bench {
   }
 
   private lose(piece: Piece): void {
-    const { state: { id }, order } = piece, left = this.leaving.findIndex((one) => one.piece === piece);
+    const { state: { id, middle: [x, y, z], drift: [, vy] }, order, share } = piece, left = this.leaving.findIndex((one) => one.piece === piece);
+    if (vy < 0 && y < 0 && piece.fades > 0) this.events.push({ kind: "splash", time: this.time, at: { x: x * nearness(z), y: -this.half.y }, liquid: null, strength: clamp(5 * share, 0.1, 1) });
     this.liquids.remove(id);
     this.flight.remove(id);
     this.scene.removeBody(id);
@@ -516,6 +527,7 @@ export class JellyBench implements Bench {
     this.hasCut = true;
     this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, thinnest: thinnest * MM, liquid, flavour });
     this.jelly = this.look_ = null;
+    this.last = { x: seen(...at).x, liquid, much: this.liquids.volumeIn(piece.state.id) || 1 };
     const parts = this.split(piece, plane), point = toRest(pose, ...at);
     if (!parts) return this.liquids.burst(piece.state.id, 1, 2);
     const main = parts.reduce((a, b) => (a.piece.share > b.piece.share ? a : b));
@@ -563,9 +575,18 @@ export class JellyBench implements Bench {
     this.events.push({ kind: "blade", time: this.time, at: blade.at, speed: blade.speed });
   }
 
+  /** Tells of honey that has left the picture. */
+  private tellFallen(): void {
+    const { honey, liquids: { volume }, last, time, half } = this;
+    honey.fallen = last ? honey.fallen + Math.max(0, honey.volume - volume) / last.much : 0;
+    honey.volume = volume;
+    if (!last || honey.fallen < DROP || time < honey.told + DROP_BEAT) return;
+    this.events.push({ kind: "splash", time, at: { x: last.x, y: -half.y }, liquid: last.liquid, strength: clamp(4 * honey.fallen, 0.1, 1) });
+    Object.assign(honey, { fallen: 0, told: time });
+  }
+
   private gush(at: Spot, strength: number): void {
-    const liquid = this.wreck?.body.order.liquid;
-    if (liquid) this.events.push({ kind: "gush", time: this.time, at, liquid, strength });
+    if (this.last) this.events.push({ kind: "gush", time: this.time, at, liquid: this.last.liquid, strength });
   }
 }
 

@@ -5,6 +5,9 @@ import { polygonise } from "../src/geometry/polygonise";
 import { JellyBench, type Scene } from "../src/thin/bench/bench";
 import { EYE } from "../src/thin/bench/feel";
 import { FILLED } from "../src/thin/bench/filled";
+import { Keeper } from "../src/liquid/keeper";
+import { HELLO, type Answer } from "../src/liquid/messages";
+import { RemoteLiquids, type Line } from "../src/liquid/remote";
 import { MM, PEELED, type GameEvent, type Order, type Spot } from "../src/thin/contract";
 
 const FRAME = 1 / 60, SCREENS = { computer: { x: 7.2, y: 4.5 }, phone: { x: 4.05, y: 8.77 } } as const;
@@ -346,6 +349,67 @@ describe("what a blade has not touched", () => {
   });
 });
 
+describe("whatever comes", () => {
+  /** One whose liquid has a worker, whose answers come in the next frame, or a few later. */
+  function withWorker(late: () => boolean) {
+    const answers: Answer[] = [];
+    let line: Line | null = null, isReady = false;
+    const liquids = new RemoteLiquids(["honey", "cherry", "raspberry"], (names) => {
+      const keeper = new Keeper(names, false, (answer, transfer) => void answers.push(structuredClone(answer, { transfer })));
+      return (line = { send: (mail, transfer) => keeper.take(structuredClone(mail, { transfer })), onAnswer: null, onEnd: null, close() {} });
+    });
+    const bench = new JellyBench(nobody, liquids);
+    return { bench, hear() {
+      if (line && !isReady) (isReady = true), line.onAnswer?.(HELLO);
+      if (!late()) for (const answer of answers.splice(0)) line!.onAnswer?.(answer);
+    } };
+  }
+
+  test.each([1, 2, 3])("it goes on: orders, swipes and slow motion at any moment (%i)", (seed) => {
+    const random = randomOf(17 * seed), { bench, hear } = withWorker(() => random() < 0.2), told = new Map<string, number>();
+    let id = 0, down = false, at: Spot = { x: 0, y: 0 }, way: Spot = { x: 0, y: 0 }, last = Infinity;
+    for (let frame = 0; frame < 1500; frame++) {
+      const what = random();
+      if (what < 0.012) bench.do({ kind: "hang", order: order({ id: ++id, mould: FILLED[Math.floor(random() * FILLED.length)]!, liquid: (["honey", "cherry", "raspberry"] as const)[id % 3]!, size: 1.5 + 1.5 * random(), turn: random() - 0.5, lean: random() - 0.5, swing: random(), beat: random() }) });
+      else if (what < 0.016) bench.do({ kind: "take" });
+      else if (what < 0.03) bench.do({ kind: "time", pace: random() < 0.5 ? 1 : 0.1 + 0.5 * random(), over: 0.2 * random() });
+      else if (what < 0.031) bench.do({ kind: "clear" });
+      else if (what < 0.033) bench.resize(random() < 0.5 ? SCREENS.phone : SCREENS.computer);
+      if (!down && random() < 0.08) {
+        // Most of them near the rim of the honey.
+        const angle = 6.3 * random(), aside = (random() < 0.5 ? 1 : -1) * (0.25 + 0.3 * random());
+        [down, at, way] = [true, { x: 4 * Math.cos(angle), y: 4 * Math.sin(angle) }, { x: -0.7 * Math.cos(angle + aside), y: -0.7 * Math.sin(angle + aside) }];
+        bench.stroke("start", at);
+      } else if (down) {
+        at = { x: at.x + way.x + 0.1 * random(), y: at.y + way.y + 0.1 * random() };
+        const ends = random() < 0.07;
+        bench.stroke(ends ? "end" : "move", at);
+        down = !ends;
+      }
+      const events = bench.step(random() < 0.05 ? 0.2 * random() : FRAME);
+      hear();
+      void bench.aim;
+      for (const event of events) {
+        told.set(event.kind, (told.get(event.kind) ?? 0) + 1);
+        for (const [name, value] of Object.entries(event)) if (typeof value === "number") expect(Number.isFinite(value), `${event.kind}.${name}`).toBe(true);
+        if (event.kind === "hung") last = event.skin;
+        if (event.kind !== "shave") continue;
+        expect(event.skin).toBeGreaterThanOrEqual(0);
+        expect(event.before).toBeGreaterThanOrEqual(event.skin);
+        expect(event.thinnest).toBeLessThanOrEqual(Math.min(last, event.skin) + 1e-9);
+        expect(event.slice).toBeGreaterThan(0);
+        last = event.thinnest;
+      }
+      for (const { state: { position }, surface } of bench.pieces.values()) {
+        expect(position.every(Number.isFinite)).toBe(true);
+        expect(surface.position.every(Number.isFinite)).toBe(true);
+      }
+      expect(bench.pieces.size).toBeLessThan(24);
+    }
+    for (const kind of ["hung", "shave", "burst", "past", "gone", "gush", "splash", "blade", "stroke"]) expect(told.get(kind) ?? 0, kind).toBeGreaterThan(0);
+  }, 60_000);
+});
+
 describe("the honey", () => {
   test.each(FILLED)("in a %s hangs together, so that no cut goes between two parts of it", (mould) => {
     const { indices, points } = polygonise(coreField(CORES[mould]), [-1.2, -0.1, -1.2], [1.2, 1.7, 1.2], 0.04), next = Array.from({ length: points.length / 3 }, (_, i) => i);
@@ -378,14 +442,34 @@ describe("a burst", () => {
   });
 
   test("lets the honey run out, and nothing hangs there any more", () => {
-    const bench = hanging(), events = swipe(bench, ...across(bench, 1.2, 0.5));
+    const bench = hanging(), before = bench.liquids.volume, events = swipe(bench, ...across(bench, 1.2, 0.5));
     expect(kinds(events).filter((kind) => kind !== "gush")).toEqual(["burst"]);
     const burst = events.find((event): event is Burst => event.kind === "burst")!;
     expect(burst).toMatchObject({ id: 1, liquid: "honey" });
     expect(burst.thinnest).toBeCloseTo(0.165 * 2.5 * MM, 1);
     expect(burst.deep).toBeGreaterThan(1);
-    expect(kinds([...events, ...play(bench, 0.5)])).toContain("gush");
+    const after = [...events, ...play(bench, 1.2)];
+    expect(kinds(after)).toContain("gush");
+    // It falls out of the picture.
+    expect(after.some((event) => event.kind === "splash" && event.liquid === "honey" && event.at.y === -bench.half.y)).toBe(true);
+    expect(bench.liquids.volume).toBeLessThan(0.5 * before);
     expect(bench.touches({ x: 0, y: 0 })).toBe(false);
-    expect(kinds(swipe(bench, ...across(bench, 0, 1.9)))).toEqual(["past"]);
+    const missed = kinds(swipe(bench, ...across(bench, 0, 1.9)));
+    expect(missed).toContain("past");
+    expect(missed).not.toContain("shave");
+    // What is left falls as well.
+    play(bench, 2);
+    expect(bench.pieces.size).toBe(0);
+  });
+
+  test.each([0.3, 1.9, 3.4, 5])("turns its wound to the eye, from %f around", (angle) => {
+    const bench = hanging({ mould: "cube" });
+    swipe(bench, ...across(bench, angle, 1.2));
+    const body = () => [...bench.pieces.values()].reduce((a, b) => (a.share > b.share ? a : b));
+    play(bench, 0.35);
+    const { state: { shape: { surface: { kind } } }, surface: { normal } } = body();
+    let z = 0, count = 0;
+    kind.forEach((one, v) => one !== SurfaceKind.Skin && ((z += normal[3 * v + 2]!), count++));
+    expect(z / count).toBeGreaterThan(0.45);
   });
 });

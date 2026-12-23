@@ -17,7 +17,7 @@ export const HOLD = { pull: 15, rest: 0.55, turn: 13, still: 0.7 } as const;
 export const TIP = 0.3;
 
 /** It comes out of the dark: from so far behind, in so many seconds, and can be cut then. It turns this much faster at first. */
-export const COME = { from: -34, over: 0.32, ready: 0.36, grows: 0.1, spins: 5 } as const;
+export const COME = { from: -34, over: 0.27, ready: 0.36, grows: 0.08, spins: 5 } as const;
 /** The wobble with which it arrives: how fast its ends go apart, for each metre between them. */
 export const JOY = 3.2;
 /** It is whisked away upwards: out of the picture in so many seconds, with its top pulled so much harder. */
