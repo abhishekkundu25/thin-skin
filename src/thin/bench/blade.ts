@@ -54,6 +54,8 @@ export class Blade {
   speed = 0;
   /** How far it has gone in this stroke. */
   way = 0;
+  /** Why the last way through the jelly was no cut, if it was none: too slow, or it did not go through. */
+  missed: "slow" | "short" | null = null;
   /** Where it has been since the last frame. */
   private fresh: Spot[] = [];
   private last: Mark | null = null;
@@ -76,6 +78,7 @@ export class Blade {
     this.at = at;
     this.fresh = [at];
     this.way = this.gone = this.speed = 0;
+    this.missed = null;
     this.lately.length = 0;
   }
 
@@ -129,7 +132,9 @@ export class Blade {
       now = this.go({ x: spot.x - now.x - now.dx * when, y: spot.y - now.y - now.dy * when, time: start + dt * when, honey: now.honey }, now, cut);
     });
     if (now && this.marks.length > 1 && !this.leaves) this.offerSoon(now, cut);
-    if (this.lifted) this.forget();
+    if (!this.lifted) return;
+    if (this.marks.length > 1 && !this.leaves) this.missed ??= "short";
+    this.forget();
   }
 
   /** Follows it to its next place, in and out of the jelly. */
@@ -182,9 +187,11 @@ export class Blade {
   /** Makes the cut if the blade has gone through at least this part of the jelly, and fast enough. */
   private offer(jelly: Seen, cut: (line: Line) => void, part: number): boolean {
     const { marks } = this, [first] = marks as [Mark], last = marks.at(-1)!, line = lineOf(marks, jelly);
-    if (!line || line.part < part) return false;
+    if (!line) return false;
     const speed = Math.hypot(last.x - first.x, last.y - first.y) / Math.max(1 / 240, last.time - first.time);
-    if (speed < SLOWEST) return false;
+    // Whoever stops to think and then goes through means it. So how fast the blade is in the end counts as well.
+    this.missed = line.part < part ? "short" : Math.max(speed, this.speed) < SLOWEST ? "slow" : null;
+    if (this.missed) return false;
     const { from, to } = line, isAll = part > 0 || line.left > 0;
     cut({ from, to, made: isAll ? { from: this.isWithin ? from : line.begin, to } : { from: line.begin, to: line.end }, speed, stroke: this.stroke });
     return true;

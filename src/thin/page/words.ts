@@ -22,6 +22,9 @@ export function begin({ isFirst, isNew, isTitle, isFinger, coming }: { readonly 
   return isNew ? "Cut it to play again" : "";
 }
 
+/** What to do when a stroke through the jelly has cut nothing. Who knows the game has taken it back on purpose if it was not through. */
+export const missed = (why: "slow" | "short", isNew: boolean): string => (why === "slow" ? "Swipe faster" : isNew ? "Swipe right through" : "");
+
 /** The number at a thin place: what stands above it, how many millimetres it says, and what stands below. */
 export interface Say {
   readonly above: string;

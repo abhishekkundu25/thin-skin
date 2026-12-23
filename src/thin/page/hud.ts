@@ -135,6 +135,11 @@ export class Hud {
     this.shout("", "Cut beside the honey,<br>not into it", 320);
   }
 
+  /** A stroke has cut nothing: what to do instead. */
+  advise(text: string): void {
+    this.shout("", text);
+  }
+
   /** Nothing can be kept yet. */
   refuse(): void {
     this.pot.refuse(this.help.order(this.need));

@@ -12,7 +12,7 @@ import { pixelsOf, shapeOf, zoomOf, type Point } from "./places";
 import type { Keep, Settings } from "./settings";
 import { Shelf } from "./shelf";
 import { tubeLine } from "./tubes";
-import { begin, Help, inMillimetres, number } from "./words";
+import { begin, Help, inMillimetres, missed, number } from "./words";
 import "./page.css";
 
 /** Change it here, in index.html and in public/manifest.webmanifest. How thick the skin of each word is says what it says. */
@@ -116,6 +116,14 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
 
   hint.addEventListener("animationiteration", aim);
 
+  /** Says what to do instead of a stroke that has cut nothing: below the jelly before a run, where it was told how to begin. */
+  function advise(text: string): void {
+    if (!text || showing === "burst") return;
+    if (!isWaiting()) return hud.advise(text);
+    hinted.textContent = text;
+    waits = 0;
+  }
+
   return {
     get isHalted() {
       return panel.isOpen;
@@ -126,6 +134,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     hear(events) {
       hud.hear(events);
       photo.hear(events);
+      for (const event of events) if (event.kind === "past" && event.why) advise(missed(event.why, help.isNew));
     },
     look: (real) => photo.look(real),
     frame(real) {

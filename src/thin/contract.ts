@@ -94,8 +94,8 @@ export type GameEvent =
       readonly liquid: LiquidId;
       readonly flavour: string;
     }
-  /** The blade went past, or took less than counts. */
-  | { readonly kind: "past"; readonly time: number; readonly stroke: number; readonly at: Spot }
+  /** The blade went past, or took less than counts. `why` if it was in the jelly: too slow, or it did not go through. */
+  | { readonly kind: "past"; readonly time: number; readonly stroke: number; readonly at: Spot; readonly why?: "slow" | "short" }
   /** Liquid runs out, and something hits the edge of the picture or the ground. */
   | { readonly kind: "gush"; readonly time: number; readonly at: Spot; readonly liquid: LiquidId; readonly strength: number }
   | { readonly kind: "splash"; readonly time: number; readonly at: Spot; readonly liquid: LiquidId | null; readonly strength: number }

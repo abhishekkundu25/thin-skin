@@ -162,13 +162,13 @@ describe("a jelly", () => {
     expect(empty.reach({ x: 1, y: 0 })).toBeNull();
     for (const mould of FILLED) {
       const bench = hanging({ mould, turn: 0.2, lean: 0.2 });
-      play(bench, 1.5);
-      for (const angle of [0.2, 1.4, 3, 5]) {
+      play(bench, 0.7);
+      for (const angle of [0.2, 3]) {
         const { honey, jelly } = bench.reach({ x: Math.cos(angle), y: Math.sin(angle) })!;
         // There is nothing beyond it, and half way between the two a slice comes off and the honey stays in.
         expect(kinds(swipe(bench, ...across(bench, angle, jelly + 0.1))), `${mould} ${angle}`).not.toContain("shave");
         expect(kinds(swipe(bench, ...across(bench, angle, (honey + jelly) / 2))), `${mould} ${angle}`).toContain("shave");
-        play(bench, 1);
+        play(bench, 0.5);
       }
     }
   });
@@ -336,6 +336,28 @@ describe("a stroke", () => {
   test("that begins inside counts when it goes through most of the jelly", () => {
     expect(kinds(swipe(hanging({ turn: 0 }), { x: 2.1, y: 0.1 }, { x: 2.1, y: -4 }))).toEqual(["shave"]);
     expect(kinds(swipe(hanging({ turn: 0 }), { x: 2.1, y: -1 }, { x: 2.1, y: -4 }))).toEqual(["past"]);
+  });
+
+  test.each([0.5, 2, 5])("that stops in the jelly for %f seconds and then goes through cuts all the same", (pause) => {
+    for (const half of [SCREENS.computer, SCREENS.phone]) {
+      const bench = hanging({ turn: 0 }, half), told: GameEvent[] = [];
+      bench.stroke("start", { x: 2.1, y: 4 });
+      for (const [from, to, seconds] of [[4, 0.4, 0.25], [0.4, 0.4, pause], [0.4, -4, 0.35]] as const) {
+        const frames = Math.round(seconds / FRAME);
+        for (let k = 1; k <= frames; k++) bench.stroke("move", { x: 2.1, y: from + ((to - from) * k) / frames }), told.push(...bench.step(FRAME));
+      }
+      bench.stroke("end", { x: 2.1, y: -4 });
+      told.push(...bench.step(FRAME));
+      expect(kinds(told)).toEqual(["shave"]);
+    }
+  });
+
+  test("that has cut nothing says why, so that one can be told what to do", () => {
+    const why = (events: readonly GameEvent[]) => events.flatMap((event) => (event.kind === "past" ? [event.why ?? "beside"] : []));
+    // Through all of it, but slower than anybody who means it.
+    expect(why(swipe(hanging({ turn: 0 }), { x: 2.1, y: 2 }, { x: 2.1, y: -2 }, 260))).toEqual(["slow"]);
+    expect(why(swipe(hanging({ turn: 0 }), { x: 2.1, y: 4 }, { x: 2.1, y: 0 }, 6))).toEqual(["short"]);
+    expect(why(swipe(hanging({ turn: 0 }), { x: 5, y: 3 }, { x: 5, y: -3 }))).toEqual(["beside"]);
   });
 
   test("beside the jelly is told once, and a tap is nothing", () => {

@@ -240,7 +240,7 @@ export class JellyBench implements Bench {
     if (wait > 0 && blade.active) {
       const isEnd = !blade.down, { at, way } = blade;
       blade.sweep(wait, this.jelly?.isReady ? this.look(dt) : null, (line) => this.cut(line));
-      if (isEnd && !this.hasCut && way > TAP) this.events.push({ kind: "past", time: this.time, stroke: blade.stroke, at });
+      if (isEnd && !this.hasCut && way > TAP) this.events.push({ kind: "past", time: this.time, stroke: blade.stroke, at, ...(blade.missed && { why: blade.missed }) });
       this.tellBlade(wait);
     }
     if (dt > 0) this.move(dt);

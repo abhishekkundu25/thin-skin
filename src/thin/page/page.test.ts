@@ -8,7 +8,7 @@ import { Pulse } from "./phone.ts";
 import { fitted, pixelsOf, shapeOf, zoomOf } from "./places.ts";
 import { readSettings, safely, writeSettings } from "./settings.ts";
 import type { News, Tally } from "../rules/records.ts";
-import { begin, Help, inMillimetres, newsOf, stakes } from "./words.ts";
+import { begin, Help, inMillimetres, missed, newsOf, stakes } from "./words.ts";
 
 const FRAME = 1 / 60;
 
@@ -96,6 +96,10 @@ test("before a run it is told how to begin, and what comes that is new", () => {
   expect([says(0, true), says(0, false)]).toEqual(["Swipe off a slice", "Swipe off a slice"]);
   expect([says(1, false, "octopus"), says(3, true, "ring")]).toEqual(["Cut it, then comes the octopus", "Cut it, then comes the crown"]);
   expect([says(2, false), says(9, false), says(9, true)]).toEqual(["Cut it to play again", "", ""]);
+});
+
+test("a stroke that has cut nothing is told what to do instead, but not who takes it back on purpose", () => {
+  expect([missed("slow", true), missed("slow", false), missed("short", true), missed("short", false)]).toEqual(["Swipe faster", "Swipe faster", "Swipe right through", ""]);
 });
 
 test("twice it is told what the ring is for, once it is half closed, and that is all there is to read then", () => {
