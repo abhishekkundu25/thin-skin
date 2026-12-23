@@ -38,6 +38,17 @@ interface Weights {
 
 const known = new WeakMap<BodyShape, Weights>();
 
+/** The middle of the mass of a shape at rest, from which `Launch` tells its places. */
+export function middleOf(shape: BodyShape): [number, number, number] {
+  const { mass } = weigh(shape), { nodeRest } = shape.lattice, middle: [number, number, number] = [0, 0, 0];
+  let all = 0;
+  mass.forEach((m, n) => {
+    all += m;
+    for (let k = 0; k < 3; k++) middle[k]! += m * nodeRest[3 * n + k]!;
+  });
+  return [middle[0] / all, middle[1] / all, middle[2] / all];
+}
+
 function weigh(shape: BodyShape): Weights {
   const before = known.get(shape);
   if (before) return before;
@@ -140,16 +151,9 @@ export class Flight {
   /** Puts a jelly into the air. Returns null when there is no room for it. */
   add(shape: BodyShape, size: number, launch: Launch): Flyer | null {
     if (!this.makeRoom([shape])) return null;
-    const body = new Flyer(this.nextId++, shape, size), { nodeRest } = shape.lattice, { mass } = weigh(shape);
-    let all = 0;
-    const middle = [0, 0, 0];
-    mass.forEach((m, n) => {
-      all += m;
-      for (let k = 0; k < 3; k++) middle[k]! += m * nodeRest[3 * n + k]!;
-    });
+    const body = new Flyer(this.nextId++, shape, size), { nodeRest } = shape.lattice, [mx, my, mz] = middleOf(shape);
     this.settleIn(body);
-    for (let n = 0; n < mass.length; n++)
-      launch([nodeRest[3 * n]! - middle[0]! / all, nodeRest[3 * n + 1]! - middle[1]! / all, nodeRest[3 * n + 2]! - middle[2]! / all], this.x, this.v, 3 * (body.firstNode + n));
+    for (let n = 0; n < body.nodeCount; n++) launch([nodeRest[3 * n]! - mx, nodeRest[3 * n + 1]! - my, nodeRest[3 * n + 2]! - mz], this.x, this.v, 3 * (body.firstNode + n));
     this.creep.fill(0, 6 * body.firstCell, 6 * (body.firstCell + body.cellCount));
     this.kernel.look(body.index);
     this.publish(body, true);
@@ -201,6 +205,35 @@ export class Flight {
     for (let i = 3 * firstNode; i < 3 * (firstNode + nodeCount); i += 3) change(x[i]!, x[i + 1]!, x[i + 2]!, v, i);
     this.kernel.look(index);
     this.publish(this.list[index]!, false);
+  }
+
+  /** How a body turns as a whole, in radians in a second around each axis. */
+  turningOf({ firstNode, nodeCount, middle: [mx, my, mz], drift: [dx, dy, dz] }: Flyer): [number, number, number] {
+    const { x, v, inverse } = this;
+    let xx = 0, yy = 0, zz = 0, xy = 0, yz = 0, zx = 0, a = 0, b = 0, c = 0;
+    for (let n = firstNode; n < firstNode + nodeCount; n++) {
+      if (inverse[n] === 0) continue;
+      const m = 1 / inverse[n]!, i = 3 * n, rx = x[i]! - mx, ry = x[i + 1]! - my, rz = x[i + 2]! - mz, vx = v[i]! - dx, vy = v[i + 1]! - dy, vz = v[i + 2]! - dz;
+      xx += m * (ry * ry + rz * rz), yy += m * (rz * rz + rx * rx), zz += m * (rx * rx + ry * ry);
+      xy -= m * rx * ry, yz -= m * ry * rz, zx -= m * rz * rx;
+      a += m * (ry * vz - rz * vy), b += m * (rz * vx - rx * vz), c += m * (rx * vy - ry * vx);
+    }
+    // What turns it, by how hard it is to turn.
+    const p = yy * zz - yz * yz, q = zx * yz - xy * zz, r = xy * yz - zx * yy, all = xx * p + xy * q + zx * r || 1;
+    return [(a * p + b * q + c * r) / all, (a * q + b * (xx * zz - zx * zx) + c * (xy * zx - xx * yz)) / all, (a * r + b * (xy * zx - xx * yz) + c * (xx * yy - xy * xy)) / all];
+  }
+
+  /** How fast the parts of a body move besides its way and its turning as a whole, in the mean: how much it wobbles, in metres in a second. */
+  wobbleOf(body: Flyer): number {
+    const { firstNode, nodeCount, middle: [mx, my, mz], drift: [dx, dy, dz] } = body, { x, v, inverse } = this, [a, b, c] = this.turningOf(body);
+    let sum = 0, all = 0;
+    for (let n = firstNode; n < firstNode + nodeCount; n++) {
+      if (inverse[n] === 0) continue;
+      const m = 1 / inverse[n]!, i = 3 * n, rx = x[i]! - mx, ry = x[i + 1]! - my, rz = x[i + 2]! - mz;
+      sum += m * ((v[i]! - dx - b * rz + c * ry) ** 2 + (v[i + 1]! - dy - c * rx + a * rz) ** 2 + (v[i + 2]! - dz - a * ry + b * rx) ** 2);
+      all += m;
+    }
+    return Math.sqrt(sum / all);
   }
 
   /** Moves everything on by `steps` steps of `dt`. */

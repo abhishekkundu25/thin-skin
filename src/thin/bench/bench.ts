@@ -1,0 +1,552 @@
+import * as THREE from "three";
+import { Flight, middleOf, type Flyer, type Launch } from "../../arena/flight";
+import type { BodyShape, CutPlane, DeformedSurface, MouldId, Vec3 } from "../../core/types";
+import { cutBody, deformSurface } from "../../geometry";
+import { GAP, HEAVY, type Level } from "../../liquid/loose";
+import { pointsIn, poseOf, sidesOf, SPECK, toWorld, type Pose, type Side } from "../../liquid/pocket";
+import { RemoteLiquids } from "../../liquid/remote";
+import { stiffnessOf, type Stiffness } from "../../physics/material";
+import type { Stage } from "../../render/stage";
+import { FLAVOURS, LIQUIDS, type Flavour } from "../../render/flavours";
+import { MM, PEELED, type Bench, type Command, type GameEvent, type Order, type Spot } from "../contract";
+import { Blade, type Line, type Seen } from "./blade";
+import * as feel from "./feel";
+import { clearanceOf, honeyOf, Lodging, type Honey } from "./honey";
+import { shapeOf } from "./moulds";
+import { nearness, Outline } from "./outline";
+import { Thread } from "./thread";
+
+/** What the bench shows itself on. */
+export type Scene = Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids">;
+
+/** How finely loose honey is divided: a pocket is about so many particles. When its thread is too slow for that, there are fewer. */
+const FINE = 2200, COARSE = 900, MOST = { fine: 3000, coarse: 1200 } as const;
+/** It is too slow when liquid is older than so many frames on average, for so many seconds. */
+const LATE = 1.7, PATIENCE = 1;
+/** A frame never counts as longer than this. */
+const LONGEST = 1 / 30;
+/** Frames of a rehearsal, and the milliseconds after which nobody waits for a worker any more. */
+const REHEARSED = 50, LONGEST_WAIT = 1500;
+/** Seconds between two events about the blade. */
+const BLADE_BEAT = 0.05;
+/** Metres that a finger goes before a stroke that cuts nothing is told. Less is a tap. */
+const TAP = 0.5;
+/** So far beyond the side of the picture something is gone. */
+const BEYOND = 0.4;
+
+/** The jelly, or a part of one. */
+interface Piece {
+  readonly state: Flyer;
+  readonly surface: DeformedSurface;
+  readonly order: Order;
+  /** Of the whole jelly. */
+  readonly share: number;
+  readonly sides: readonly Side[];
+  /** Seconds until it has shrunk to nothing, if it has to go. */
+  fades: number;
+}
+
+/** The one that hangs there and can be cut. */
+interface Jelly {
+  readonly order: Order;
+  readonly thread: Thread;
+  readonly honey: Honey;
+  piece: Piece;
+  /** Where it is as a whole. */
+  pose: Pose;
+  lodging: Lodging;
+  /** Metres of jelly over each point of the honey, and the least of them. */
+  readonly skins: Float32Array;
+  thinnest: number;
+  /** Seconds since it was ordered. */
+  age: number;
+  isReady: boolean;
+}
+
+/** One that goes up and away. */
+interface Leaving {
+  readonly piece: Piece;
+  /** Or only to make room. */
+  readonly isKept: boolean;
+}
+
+const clamp = (a: number, low: number, high: number): number => Math.min(high, Math.max(low, a));
+const seen = (x: number, y: number, z: number): Spot => ({ x: x * nearness(z), y: y * nearness(z) });
+
+/** The bench with real jelly on it. Needs no page, so tests and other programs can play on it. */
+export class JellyBench implements Bench {
+  half: Spot = { x: 7.2, y: 4.5 };
+  time = 0;
+  readonly flight = new Flight();
+  readonly blade = new Blade();
+  readonly liquids: RemoteLiquids;
+  /** All the jelly there is, by the number of its body. */
+  readonly pieces = new Map<number, Piece>();
+  private jelly: Jelly | null = null;
+  private leaving: Leaving[] = [];
+  /** What is left of a jelly that has burst, on its thread. */
+  private wreck: { readonly piece: Piece; readonly thread: Thread } | null = null;
+  private events: GameEvent[] = [];
+  private pace = 1;
+  /** Where the pace goes to, and how much it changes in a real second. */
+  private goal = { pace: 1, rate: 0 };
+  private rehearsing = false;
+  private coarse = false;
+  /** Seconds for which liquid was too late, less those in which it was not. */
+  private lateness = 0;
+  private bladeBeat = 0;
+  /** Whether this stroke has cut something. */
+  private hasCut = false;
+  private look_: Seen | null = null;
+  private readonly stiffness: Stiffness = { shear: 0, bulk: 0, viscosity: 0, slow: 0 };
+
+  constructor(private readonly scene: Scene, liquids = new RemoteLiquids(LIQUIDS.map(({ id }) => id))) {
+    this.liquids = liquids;
+    stiffnessOf({ firmness: feel.FIRMNESS, damping: feel.DAMPING }, this.stiffness);
+    liquids.brim = true;
+    liquids.onGush = ({ x, y, z }, strength) => this.gush(seen(x, y, z), strength);
+    this.resize(this.half);
+    scene.setLiquids(liquids);
+  }
+
+  /** The picture has another size now. */
+  resize(half: Spot): void {
+    this.half = half;
+    this.liquids.sky = { ...half, drag: 0 };
+  }
+
+  do(command: Command): void {
+    this.endRehearsal();
+    this.obey(command);
+  }
+
+  private obey(command: Command): void {
+    switch (command.kind) {
+      case "hang":
+        return this.hang(command.order);
+      case "take":
+        return this.take();
+      case "time":
+        this.goal = { pace: command.pace, rate: command.over > 0 ? Math.abs(command.pace - this.pace) / command.over : 0 };
+        if (command.over <= 0) this.pace = command.pace;
+        return;
+      case "clear":
+        for (const id of this.pieces.keys()) this.scene.removeBody(id);
+        this.pieces.clear();
+        this.flight.clear();
+        this.liquids.clear();
+        this.jelly = this.wreck = this.look_ = null;
+        this.leaving = [];
+        this.blade.forget();
+        return;
+    }
+  }
+
+  stroke(phase: "start" | "move" | "end", at: Spot): void {
+    this.endRehearsal();
+    this.lead(phase, at);
+  }
+
+  private lead(phase: "start" | "move" | "end", at: Spot): void {
+    const { blade } = this;
+    if (phase === "move") return blade.move(at);
+    if (phase === "start") {
+      this.bladeBeat = 0;
+      this.hasCut = false;
+      blade.start(at);
+    } else {
+      if (!blade.down) return;
+      blade.move(at);
+      blade.end();
+    }
+    this.events.push({ kind: "stroke", time: this.time, stroke: blade.stroke, phase, at });
+  }
+
+  touches(at: Spot): boolean {
+    const jelly = this.look();
+    return jelly !== null && jelly.outline.outside(at) < feel.FINGER;
+  }
+
+  /** The straight cut that the blade would make if it went on as it does, while it is in the jelly. */
+  get aim(): { readonly from: Spot; readonly to: Spot } | null {
+    const jelly = this.look();
+    return jelly && this.blade.aim(jelly);
+  }
+
+  step(real: number): readonly GameEvent[] {
+    return this.rehearsing ? [] : this.advance(real);
+  }
+
+  /**
+   * Plays a jelly, a cut and a burst that nobody hears of. An engine compiles code when it first runs, so without this the
+   * first cut of a game stutters. `draw` is called after some of the steps. Then the same once more for the thread of the
+   * liquid, as fast as that wakes up and answers. It ends as soon as somebody wants to play.
+   */
+  async rehearse(draw: () => void): Promise<void> {
+    this.rehearsing = true;
+    for (let i = 0; i < REHEARSED; i++) {
+      this.practise(i);
+      if (i % 12 === 3) draw();
+    }
+    const end = performance.now() + LONGEST_WAIT;
+    for (let i = 0; this.rehearsing && i < REHEARSED && performance.now() < end; ) {
+      await new Promise((done) => setTimeout(done, 0));
+      if (this.rehearsing && this.liquids.isIdle) this.practise(i++);
+    }
+    this.endRehearsal();
+  }
+
+  private practise(i: number): void {
+    if (i === 0) {
+      this.obey({ kind: "clear" });
+      this.obey({ kind: "hang", order: { id: 0, mould: "cube", flavour: "lime", liquid: "honey", size: 2, turn: 0.2, lean: 0, swing: 0, beat: 1 } });
+    }
+    for (const [begin, from, to] of [[26, { x: -5, y: 1.25 }, { x: 5, y: 1.3 }], [34, { x: 5, y: 0.1 }, { x: -5, y: 0 }]] as const) {
+      if (i === begin) this.lead("start", from);
+      if (i > begin && i <= begin + 3) this.lead(i === begin + 3 ? "end" : "move", { x: from.x + ((to.x - from.x) * (i - begin)) / 3, y: from.y + ((to.y - from.y) * (i - begin)) / 3 });
+    }
+    this.advance(1 / 60);
+  }
+
+  private endRehearsal(): void {
+    if (!this.rehearsing) return;
+    this.rehearsing = false;
+    this.obey({ kind: "clear" });
+    this.lead("end", this.blade.at);
+    Object.assign(this, { time: 0, lateness: 0, events: [] });
+    this.blade.stroke = 0;
+  }
+
+  private advance(real: number): readonly GameEvent[] {
+    const wait = clamp(real, 0, LONGEST), { goal, blade } = this;
+    this.pace += clamp(goal.pace - this.pace, -goal.rate * wait, goal.rate * wait);
+    const dt = wait * this.pace;
+    if (wait > 0 && blade.active) {
+      const isEnd = !blade.down, { at, way } = blade, jelly = this.jelly?.isReady ? this.look(dt) : null;
+      blade.sweep(wait, jelly, (line) => this.cut(line));
+      if (isEnd && !this.hasCut && way > TAP) this.events.push({ kind: "past", time: this.time, stroke: blade.stroke, at });
+      this.tellBlade(wait);
+    }
+    if (dt > 0) this.move(dt);
+    return this.events.splice(0);
+  }
+
+  /** The jelly as it was drawn last, for the blade. `dt` is the step that comes. */
+  private look(dt = 0): Seen | null {
+    const { jelly } = this;
+    if (!jelly) return null;
+    if (!this.look_) {
+      const { pose, thread: { point }, piece: { surface } } = jelly, { x, y, z } = toWorld(pose, point.x, point.y, point.z);
+      this.look_ = { outline: new Outline(surface.position), ...seen(x, y, z), dx: 0, dy: 0 };
+    }
+    const { piece: { state: { drift: [vx, vy], middle: [, , z] } } } = jelly, near = nearness(z);
+    return { ...this.look_, dx: vx * near * dt, dy: vy * near * dt };
+  }
+
+  private move(dt: number): void {
+    this.time += dt;
+    const { flight, pieces, liquids, jelly, wreck, half } = this, fall = feel.FALL * half.y;
+    for (const { state } of pieces.values()) state.fall = fall;
+    if (jelly) {
+      const { thread, piece: { state } } = jelly;
+      state.fall = 0;
+      jelly.age += dt;
+      this.come(jelly);
+      thread.step(dt);
+      thread.lead(flight, state, jelly.pose, dt);
+    }
+    if (wreck) {
+      const { thread, piece: { state } } = wreck;
+      state.fall = 0.35 * fall;
+      thread.step(dt);
+      thread.lead(flight, state, poseOf(state), dt, 0.3);
+    }
+    for (const one of this.leaving) this.whisk(one, dt);
+    const steps = Math.max(1, Math.ceil(dt / feel.STEP - 1e-6));
+    flight.step(steps, dt / steps, this.stiffness);
+    if (jelly) jelly.pose = poseOf(jelly.piece.state);
+    this.look_ = null;
+    for (const piece of [...pieces.values()]) {
+      if (piece.fades < Infinity) piece.fades -= dt;
+      if (this.isGone(piece)) this.lose(piece);
+      else this.draw(piece);
+    }
+    if (jelly && !jelly.isReady && jelly.age >= feel.COME.ready) this.welcome(jelly);
+    liquids.step(dt, bodiesOf(pieces.values()), fall);
+    liquids.flush(pieces.values());
+    if (liquids.lag === 0 || this.coarse) return;
+    // Then it stays so. A change to and fro would show.
+    this.lateness = Math.max(0, this.lateness + dt * Math.sign(liquids.lag / dt - LATE));
+    if (this.lateness > PATIENCE) this.coarse = true;
+  }
+
+  /** Finds the surface of a piece again, smaller while it fades or has just come. */
+  private draw(piece: Piece): void {
+    const { state, surface, fades } = piece, { jelly } = this;
+    deformSurface(state.shape, state.position, surface);
+    const grown = jelly?.piece === piece ? jelly.age / feel.COME.grows : fades / feel.SLICES.fades;
+    if (grown < 1) shrink(piece, grown);
+    this.scene.updateBody(state.id);
+  }
+
+  private hang(order: Order): void {
+    this.drop();
+    const { mould, size, id } = order, shape = shapeOf(mould), honey = honeyOf(mould), { from, over, spins } = feel.COME;
+    const thread = new Thread(order, new THREE.Vector3(0, heightOf(shape) / 2, 0), 2.4 * id, 2 * Math.PI * order.turn + (order.turn < 0 ? -spins : spins));
+    thread.place.set(0, 0, from);
+    const turn = thread.turn.clone(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(turn), speed = (-3 * from) / over;
+    const middle = new THREE.Vector3(...middleOf(shape)), axis = up.clone().multiplyScalar(thread.rate), v = new THREE.Vector3();
+    const launch: Launch = (rest, x, to, at) => {
+      p.fromArray(rest).add(middle).sub(thread.point).multiplyScalar(size).applyQuaternion(turn);
+      const along = p.dot(up);
+      // Longer and thinner at first, and then to and fro.
+      v.crossVectors(axis, p).addScaledVector(p, -feel.JOY / 2).addScaledVector(up, 1.5 * feel.JOY * along);
+      v.z += speed;
+      p.add(thread.place).toArray(x, at);
+      v.toArray(to, at);
+    };
+    const state = this.flight.add(shape, size, launch);
+    if (!state) throw new RangeError("there is no room for a jelly");
+    const piece: Piece = { state, surface: surfaceFor(shape), order, share: 1, sides: [], fades: Infinity };
+    const skins = honey.walls.map((wall) => wall * size);
+    this.jelly = { order, thread, honey, piece, pose: poseOf(state), lodging: new Lodging(shape), skins, thinnest: Math.min(...skins), age: 0, isReady: false };
+    this.divide(honey, size);
+    this.liquids.fill(state, mould, order.liquid);
+    this.show(piece);
+  }
+
+  /** Chooses how large the particles are, so that the honey in this jelly is always as many of them. */
+  private divide({ mould }: Honey, size: number): void {
+    const { liquids, coarse } = this, volume = (pointsIn(mould).length / 3) * SPECK * size ** 3;
+    const scale = Math.cbrt(volume / (HEAVY * (coarse ? COARSE : FINE))) / GAP;
+    const level: Level = { scale, pace: 2.1, most: coarse ? MOST.coarse : MOST.fine, thin: feel.THIN };
+    liquids.grain = level;
+    // This one is only used when there is no thread for it.
+    if (liquids.loose.count === 0) liquids.loose.refine(level);
+  }
+
+  /** The way out of the dark. */
+  private come({ thread, age }: Jelly): void {
+    const { from, over } = feel.COME, left = Math.max(0, 1 - age / over);
+    thread.place.z = from * left ** 3;
+    thread.speed.z = (-3 * from * left ** 2) / over;
+  }
+
+  private welcome(jelly: Jelly): void {
+    const { order: { id }, pose, thread: { point }, thinnest } = jelly, { x, y, z } = toWorld(pose, point.x, point.y, point.z);
+    jelly.isReady = true;
+    this.events.push({ kind: "hung", time: this.time, id, at: seen(x, y, z), skin: thinnest * MM });
+  }
+
+  private take(isKept = true): void {
+    const { jelly } = this;
+    if (!jelly) return;
+    this.jelly = this.look_ = null;
+    this.blade.forget();
+    this.leaving.push({ piece: jelly.piece, isKept });
+  }
+
+  /** Makes room for another one. What is left of one that has burst falls. */
+  private drop(): void {
+    this.take(false);
+    this.wreck = null;
+  }
+
+  /** Pulls it up and out, its top first. */
+  private whisk(one: Leaving, dt: number): void {
+    const { piece: { state } } = one, { over, stretch } = feel.WHISK, [, my, mz] = state.middle;
+    const push = ((2 * (this.half.y / nearness(mz) + state.reach)) / over ** 2) * dt;
+    state.fall = 0;
+    this.flight.push(state, (_x, y, _z, v, i) => (v[i + 1]! += push * (1 + (stretch * (y - my)) / state.reach)));
+  }
+
+  private isGone({ state: { middle: [x, y, z], drift: [vx, vy], reach }, fades }: Piece): boolean {
+    const near = nearness(z), { half } = this;
+    return fades <= 0 || (vy < 0 && (y + reach) * near < -half.y) || (vy > 0 && (y - reach) * near > half.y) || (vx * x > 0 && (Math.abs(x) - reach) * near > half.x + BEYOND);
+  }
+
+  private lose(piece: Piece): void {
+    const { state: { id }, order } = piece, left = this.leaving.findIndex((one) => one.piece === piece);
+    this.liquids.remove(id);
+    this.flight.remove(id);
+    this.scene.removeBody(id);
+    this.pieces.delete(id);
+    if (this.wreck?.piece === piece) this.wreck = null;
+    if (left < 0) return;
+    const [{ isKept }] = this.leaving.splice(left, 1) as [Leaving];
+    if (isKept) this.events.push({ kind: "gone", time: this.time, id: order.id });
+  }
+
+  private show(piece: Piece): void {
+    const { state, surface, order: { flavour, liquid, mould, id } } = piece;
+    deformSurface(state.shape, state.position, surface);
+    this.scene.addBody(state.id, state.shape, surface, { flavour: flavourOf(flavour), filling: this.liquids.has(state.id) ? liquidOf(liquid) : null, clear: true, mould, jelly: id });
+    this.pieces.set(state.id, piece);
+  }
+
+  /** The blade has gone through the jelly along this line. Either a slice comes off, or the honey does. */
+  private cut(line: Line): void {
+    const { jelly } = this;
+    if (!jelly) return;
+    const { from, to } = line, eye = new THREE.Vector3(0, 0, feel.EYE), a = new THREE.Vector3(from.x, from.y, 0);
+    // The plane goes through the eye, so that the cut is where the blade seems to be.
+    const normal = a.clone().sub(eye).cross(new THREE.Vector3(to.x, to.y, 0).sub(eye)).normalize();
+    const plane: CutPlane = { origin: [a.x, a.y, 0], normal: normal.toArray() as unknown as Vec3, roughness: 0, seed: 1 };
+    const { low, lowAt, high, highAt, all } = clearanceOf(jelly.honey, jelly.lodging, jelly.piece.state, { normal: plane.normal as [number, number, number], far: normal.dot(a) });
+    if (low < 0 && high > 0) return this.burst(jelly, line, plane, high < -low ? { deep: high, at: highAt } : { deep: -low, at: lowAt });
+    const side = low >= 0 ? 1 : -1, skin = side > 0 ? low : -high, thin = side > 0 ? lowAt : highAt, { piece } = jelly;
+    // Straight out from where the honey is nearest to the cut.
+    const before = Math.max(skin, thickness(piece, thin, normal.clone().multiplyScalar(-side))), wobble = this.flight.wobbleOf(piece.state);
+    const made = this.part(jelly, line, plane, side);
+    if (!made) return;
+    const { order: { id, liquid, flavour } } = piece;
+    for (let v = 0; v < all.length; v++) jelly.skins[v] = Math.min(jelly.skins[v]!, Math.abs(all[v]!));
+    jelly.thinnest = Math.min(jelly.thinnest, skin);
+    const bare = jelly.honey.shares.reduce((sum, share, v) => sum + (jelly.skins[v]! * MM < PEELED ? share : 0), 0);
+    this.hasCut = true;
+    this.events.push({
+      kind: "shave", time: this.time, id, stroke: line.stroke, at: seen(...thin), from, to, speed: line.speed, slice: piece.share - made.share, left: made.share,
+      skin: skin * MM, before: before * MM, thinnest: jelly.thinnest * MM, bare, liquid, flavour, wobble: clamp(wobble / feel.WILD, 0, 1),
+    });
+  }
+
+  /** Cuts a slice off. What holds the honey is on this side of the plane and goes on hanging. Returns it, or null when there was nothing to cut off. */
+  private part(jelly: Jelly, line: Line, plane: CutPlane, side: 1 | -1): Piece | null {
+    const { piece, honey } = jelly, { state } = piece, result = cutBody(state, plane);
+    if (!result || result.pieces.length < 2) return null;
+    const whole = poseOf(state), states = this.flight.split(state.id, result);
+    if (!states) return null;
+    const lodgings = states.map(({ shape }) => new Lodging(shape)), { points } = honey;
+    const holds = lodgings.map((lodging, i) => {
+      let count = 0;
+      if (result.pieces[i]!.side === side) for (let v = 0; v < points.length; v += 9) count += +lodging.has(points[v]!, points[v + 1]!, points[v + 2]!);
+      return count;
+    });
+    const own = holds.indexOf(Math.max(...holds)), sides = sidesOf(whole, plane, states.map(poseOf));
+    this.liquids.pass(state.id, states[own]!, sides[own]!);
+    this.scene.removeBody(state.id);
+    this.pieces.delete(state.id);
+    const made = states.map((part, i): Piece => {
+      const one: Piece = { state: part, surface: surfaceFor(part.shape), order: piece.order, share: (piece.share * part.shape.volume) / state.shape.volume, sides: [...piece.sides, sides[i]!], fades: Infinity };
+      this.show(one);
+      return one;
+    });
+    const kept = made[own]!;
+    jelly.piece = kept;
+    jelly.pose = poseOf(kept.state);
+    jelly.lodging = lodgings[own]!;
+    this.look_ = null;
+    made.forEach((one, i) => i !== own && this.fling(one, line, plane, result.pieces[i]!.side));
+    this.shove(kept.state, plane, side);
+    this.thin();
+    return kept;
+  }
+
+  /** A slice flies off, along with the blade and into the dark. */
+  private fling({ state }: Piece, { from, to, speed }: Line, { normal: [nx, ny, nz] }: CutPlane, side: number): void {
+    const { away, along, back, lift, tumble } = feel.SLICE, [mx, my, mz] = state.middle, long = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const drag = (along * speed) / long, dx = drag * (to.x - from.x), dy = drag * (to.y - from.y);
+    // It turns over the edge of the cut, away from the jelly.
+    const tx = side * tumble * ny, ty = -side * tumble * nx;
+    this.flight.push(state, (x, y, z, v, i) => {
+      v[i]! += side * nx * away + dx + ty * (z - mz);
+      v[i + 1]! += side * ny * away + dy + lift - tx * (z - mz);
+      v[i + 2]! += side * nz * away - back + tx * (y - my) - ty * (x - mx);
+    });
+  }
+
+  /** The jelly feels the blade, most of all next to the cut. */
+  private shove(state: Flyer, { origin: [ox, oy, oz], normal: [nx, ny, nz] }: CutPlane, side: number): void {
+    const { back, ripple, deep } = feel.SHOVE, far = deep * state.size;
+    this.flight.push(state, (x, y, z, v, i) => {
+      const near = Math.exp(-Math.abs((x - ox) * nx + (y - oy) * ny + (z - oz) * nz) / far), out = side * (back - ripple * near);
+      v[i]! += nx * out;
+      v[i + 1]! += ny * out;
+      v[i + 2]! += nz * out;
+    });
+  }
+
+  /** The honey was hit, and comes out of both sides. */
+  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, at }: { readonly deep: number; readonly at: readonly [number, number, number] }): void {
+    const { piece, thread, order: { id, liquid, flavour }, thinnest } = jelly, { state } = piece, { from, to, speed } = line;
+    this.hasCut = true;
+    this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, thinnest: thinnest * MM, liquid, flavour });
+    this.jelly = this.look_ = null;
+    const result = cutBody(state, plane), whole = poseOf(state), states = result && this.flight.split(state.id, result);
+    if (!result || !states) {
+      this.wreck = { piece, thread };
+      return this.liquids.burst(state.id, 1, 2);
+    }
+    const sides = sidesOf(whole, plane, states.map(poseOf));
+    this.liquids.split(state.id, whole, states, sides);
+    this.scene.removeBody(state.id);
+    this.pieces.delete(state.id);
+    const made = states.map((part, i): Piece => {
+      const one: Piece = { state: part, surface: surfaceFor(part.shape), order: piece.order, share: (piece.share * part.shape.volume) / state.shape.volume, sides: [...piece.sides, sides[i]!], fades: Infinity };
+      this.show(one);
+      return one;
+    });
+    const main = made.reduce((a, b) => (a.share > b.share ? a : b));
+    made.forEach((one, i) => one !== main && this.fling(one, line, plane, result.pieces[i]!.side));
+    this.wreck = { piece: main, thread };
+  }
+
+  /** Too many slices only hide the jelly. */
+  private thin(): void {
+    const slices = [...this.pieces.values()].filter((piece) => piece !== this.jelly?.piece && piece.fades === Infinity && !this.leaving.some((one) => one.piece === piece));
+    for (const slice of slices.slice(0, Math.max(0, slices.length - feel.SLICES.most))) slice.fades = feel.SLICES.fades;
+  }
+
+  private tellBlade(real: number): void {
+    const { blade } = this;
+    this.bladeBeat -= real;
+    if (this.bladeBeat > 0 || !blade.down) return;
+    this.bladeBeat = BLADE_BEAT;
+    this.events.push({ kind: "blade", time: this.time, at: blade.at, speed: blade.speed });
+  }
+
+  private gush(at: Spot, strength: number): void {
+    const liquid = this.wreck?.piece.order.liquid;
+    if (liquid) this.events.push({ kind: "gush", time: this.time, at, liquid, strength });
+  }
+}
+
+/** How far it is from a place in a jelly to its outside in a direction. */
+function thickness({ surface: { position: p }, state: { shape: { surface: { indices } } } }: Piece, [ox, oy, oz]: readonly [number, number, number], { x: dx, y: dy, z: dz }: THREE.Vector3): number {
+  let most = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = 3 * indices[i]!, b = 3 * indices[i + 1]!, c = 3 * indices[i + 2]!;
+    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!, vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+    const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx, det = ux * px + uy * py + uz * pz;
+    // Only what is seen from inside.
+    if (Math.abs(det) < 1e-12) continue;
+    const tx = ox - p[a]!, ty = oy - p[a + 1]!, tz = oz - p[a + 2]!, s = (tx * px + ty * py + tz * pz) / det;
+    if (s < 0 || s > 1) continue;
+    const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux, t = (dx * qx + dy * qy + dz * qz) / det;
+    if (t < 0 || s + t > 1) continue;
+    const far = (vx * qx + vy * qy + vz * qz) / det;
+    if (far > 0 && (most === 0 || far < most)) most = far;
+  }
+  return most;
+}
+
+/** Draws the surface of a piece together around its middle. */
+function shrink({ surface: { position: p }, state: { middle: [x, y, z] } }: Piece, part: number): void {
+  const t = Math.max(0, part), size = t * (2 - t);
+  for (let i = 0; i < p.length; i += 3) (p[i] = x + size * (p[i]! - x)), (p[i + 1] = y + size * (p[i + 1]! - y)), (p[i + 2] = z + size * (p[i + 2]! - z));
+}
+
+function surfaceFor({ surface: { rest: { length } } }: BodyShape): DeformedSurface {
+  return { position: new Float32Array(length), normal: new Float32Array(length) };
+}
+
+/** The highest point of a shape at rest. */
+const heightOf = ({ surface: { rest } }: BodyShape): number => rest.reduce((high, y, i) => (i % 3 === 1 && y > high ? y : high), 0);
+
+/** The pieces as the liquid wants them. */
+function* bodiesOf(pieces: Iterable<Piece>): Iterable<{ readonly state: Flyer; readonly surface: DeformedSurface; readonly mould: MouldId; readonly sides: readonly Side[] }> {
+  for (const { state, surface, sides, order: { mould } } of pieces) yield { state, surface, sides, mould };
+}
+
+const flavourOf = (id: string): Flavour => FLAVOURS.find((flavour) => flavour.id === id) ?? FLAVOURS[0]!;
+const liquidOf = (id: string): Flavour => LIQUIDS.find((liquid) => liquid.id === id) ?? LIQUIDS[0]!;

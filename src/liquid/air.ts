@@ -221,6 +221,8 @@ const strideOf = (points: Float32Array, sorted: Float32Array): number => Math.ma
 
 /** Below every pocket. */
 const EMPTY = -1e3;
+/** The surface of what is full to the brim: above every pocket. */
+export const BRIM: Surface = { slope: new THREE.Vector3(0, 1, 0), height: 1e3, curve: [0, 0, 0, 0, 0, 0] };
 
 /** The height up to which as many of the points lie as the volume takes. */
 function fillUp(heights: Float32Array, volume: number): number {

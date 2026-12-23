@@ -50,9 +50,9 @@ export function createFilled(id: MouldId, cell = DEFAULT_CELL_SIZE, spacing = SU
   return shape;
 }
 
-/** Takes over a mould that another thread has made. */
+/** Takes over a mould that another thread has made, solid or filled. */
 export function rememberMould(id: MouldId, shape: BodyShape, cell = DEFAULT_CELL_SIZE, spacing = SURFACE_SPACING): void {
-  const key = `${id}/${cell}/${spacing}`;
+  const key = `${id}/${cell}/${spacing}${shape.lattice.liquid ? "/filled" : ""}`;
   if (!cache.has(key)) cache.set(key, shape);
 }
 
@@ -64,6 +64,8 @@ function embed(rest: Float32Array, restNormal: Float32Array, indices: Uint32Arra
     reach = Math.max(reach, Math.abs(rest[p]), Math.abs(rest[p + 2]));
     floor = Math.min(floor, rest[p + 1]);
   }
+  // The lattice begins at 0. Whatever begins above that stays there, or it would slip away from the formula of its pocket.
+  floor = Math.min(0, floor);
   for (let p = 0; p < rest.length; p += 3) {
     rest[p + 1] = Math.max(0, rest[p + 1] - floor);
     height = Math.max(height, rest[p + 1]);

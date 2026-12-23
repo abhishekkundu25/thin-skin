@@ -206,7 +206,7 @@ export class RemoteLiquids extends Liquids {
 
   override divide(id: number, portions: readonly Portion[]): void {
     if (!this.held.has(id)) return;
-    this.leave();
+    if (portions.some(({ openings }) => openings.length > 0)) this.leave();
     super.divide(id, portions);
     if (!this.away) return;
     this.tell({ kind: "divide", id, portions }, () => super.divide(id, portions));
@@ -324,7 +324,7 @@ export class RemoteLiquids extends Liquids {
     this.moments.set(number, { clock: this.clock, poses: new Map(this.poses) });
     for (const { state } of changed) this.seen.add(state.id);
     const skins = changed.map(({ state: { id }, surface: { position: list } }) => ({ id, length: list.length }));
-    line.send({ number, orders, skins, block, coarse: this.coarse, sky: this.sky, fixed: this.sky ? this.grain : (this.thermostat?.fixed ?? null), used }, [block, ...used]);
+    line.send({ number, orders, skins, block, coarse: this.coarse, brim: this.brim, sky: this.sky, fixed: this.sky ? this.grain : (this.thermostat?.fixed ?? null), used }, [block, ...used]);
   }
 
   /** Whether liquid runs out of it. In the sky the exact surface of all others does not matter to liquid. */

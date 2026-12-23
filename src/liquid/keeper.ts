@@ -64,6 +64,7 @@ export class Keeper {
     this.used.push(...mail.used);
     this.thermostat.fixed = mail.fixed && levelOf(mail.fixed);
     this.liquids.sky = mail.sky;
+    this.liquids.brim = mail.brim;
     this.arrived = new Set(mail.skins.map(({ id }) => id));
     let at = 0;
     for (const { id, length } of mail.skins) {

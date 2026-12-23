@@ -1,0 +1,48 @@
+/**
+ * Every number that makes the feel of the bench, to be tuned by hand. Lengths are metres of the bench, in which the picture
+ * is about 9 high. Times are seconds of the simulation, unless it says real.
+ */
+
+/** How far away the eye is from the plane in which the blade moves and the jelly hangs. */
+export const EYE = 18;
+
+/** Of the jelly: 0 is hardly set and 1 a firm gummy, and how soon a wobble ends, 0 to 1. It is large, so it would be slow if it were as soft as one that flies. */
+export const FIRMNESS = 0.5, DAMPING = 0.2;
+/** The longest step of the jelly. */
+export const STEP = 1 / 240;
+
+/** The unseen thread: how hard it pulls the jelly to its place and turns it, in radians in a second, and how soon that comes to rest: 1 without going too far. */
+export const HOLD = { pull: 15, rest: 0.55, turn: 13, still: 0.7 } as const;
+/** How far the top of the jelly is tipped towards the eye, in radians, so that one sees how deep it is. */
+export const TIP = 0.3;
+
+/** It comes out of the dark: from so far behind, in so many seconds, and can be cut then. It turns this much faster at first. */
+export const COME = { from: -34, over: 0.32, ready: 0.36, grows: 0.1, spins: 5 } as const;
+/** The wobble with which it arrives: how fast its ends go apart, for each metre between them. */
+export const JOY = 3.2;
+/** It is whisked away upwards: out of the picture in so many seconds, with its top pulled so much harder. */
+export const WHISK = { over: 0.3, stretch: 0.5 } as const;
+
+/** The inside of a jelly that moves this fast, in metres in a second, counts as wild. */
+export const WILD = 2.5;
+
+/** Gravity for all that falls, in halves of the picture's height for a second squared. */
+export const FALL = 5.5;
+/** How a slice flies off: away from the cut, along with the blade as a part of its speed, away from the eye, and how fast it tumbles. */
+export const SLICE = { away: 3.4, along: 0.09, back: 5, lift: 1.6, tumble: 3.4 } as const;
+/** What a cut does to the jelly: how it is pushed back, how the blade drags it, and the same once more for what is next to the cut, fading over this depth. */
+export const SHOVE = { back: 0.9, along: 0.012, ripple: 1.8, deep: 0.45 } as const;
+/** No more slices than this. The oldest shrink away in `fades` seconds. */
+export const SLICES = { most: 6, fades: 0.25 } as const;
+
+/** Slower than this a finger only strokes the jelly, in metres in a real second on its way through it. */
+export const SLOWEST = 1.2;
+/** Real seconds over which the speed of the blade is taken. */
+export const BLADE_MEMORY = 0.05;
+/** A cut that begins or ends inside of the jelly counts when the blade has made this part of the way through it, and is this fast when it is lifted. */
+export const WITHIN = { part: 0.5, speed: 4 } as const;
+/** So far beside the jelly a tap is still on it. */
+export const FINGER = 0.25;
+
+/** Liquid in the air is only so thick as on a table, or it would stay where it is. */
+export const THIN = 0.35;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SurfaceKind } from "../src/core/types.ts";
 import type { BodyShape, BodyState, CutPlane, CutResult, MouldId, Vec3 } from "../src/core/types.ts";
+import { MOULD_FIELDS } from "../src/geometry/fields.ts";
 import { createMould, cutBody, deformSurface, surfaceVolume } from "../src/geometry/index.ts";
 
 const MOULDS: MouldId[] = ["pudding", "cube", "ring", "heart", "star", "dome", "bear", "bunny", "duck", "octopus"];
@@ -170,7 +171,8 @@ describe("moulds", () => {
       low[i % 3] = Math.min(low[i % 3], value);
       high[i % 3] = Math.max(high[i % 3], value);
     });
-    expect(low[1]).toBe(0);
+    expect(low[1]).toBeGreaterThanOrEqual(0);
+    expect(low[1]).toBeLessThan(0.03);
     expect(high[1]).toBeGreaterThan(0.75);
     expect(high[1]).toBeLessThan(id === "bunny" ? 1.8 : 1.5);
     expect(high[0]).toBeCloseTo(-low[0], 1);
@@ -180,6 +182,14 @@ describe("moulds", () => {
     expect(kind.length).toBeLessThan(17000);
     expect(kind.every((value) => value === SurfaceKind.Skin)).toBe(true);
     expect(normalAgreement(shape, rest, shape.surface.restNormal)).toBeGreaterThan(0.99);
+  });
+
+  // The pocket is a formula in the same space, so a mesh that is moved makes the skin thinner than it is told.
+  it.each(MOULDS)("%s lies on its formula", (id) => {
+    const { rest } = createMould(id).surface, { field } = MOULD_FIELDS[id];
+    let far = 0;
+    for (let i = 0; i < rest.length; i += 3) far = Math.max(far, Math.abs(field(rest[i], rest[i + 1], rest[i + 2])));
+    expect(far).toBeLessThan(0.002);
   });
 
   it("gives the pudding 500 to 900 cells and honours a cell size", () => {

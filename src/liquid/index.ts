@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { BodyShape, BodyState, MouldId, Vec3 } from "../core/types";
 import { CORES, coreField } from "../geometry/core";
-import { aboveSurface, copyAir, findSurface, levelAir, moveAir, type Surface } from "./air";
+import { aboveSurface, BRIM, copyAir, findSurface, levelAir, moveAir, type Surface } from "./air";
 import { Inside, type Grid } from "./inside";
 import { thicknessOf, type Thickness } from "./kinds";
 import { GAP, HEAVY, Loose, MOST, PARTICLE, type Level } from "./loose";
@@ -176,6 +176,8 @@ export class Liquids {
    * as fast as jelly, so all of a pocket comes loose as soon as it is open, and what leaves the picture is gone.
    */
   sky: Sky | null = null;
+  /** Whether pockets are filled without any air, so that the liquid ends where the pocket does. */
+  brim = false;
   /** Whether the surface of loose liquid is to have fewer and larger triangles, for slow devices. */
   coarse = false;
   private readonly kinds: readonly Thickness[];
@@ -220,7 +222,7 @@ export class Liquids {
 
   pour(place: Place, mould: MouldId, liquid: string, size = 1): void {
     const points = pointsIn(mould);
-    this.hold(place, { mould, size, liquid, points, openings: [], sides: [], volume: (FULL * points.length * SPECK) / 3, air: levelAir() }, true);
+    this.hold(place, { mould, size, liquid, points, openings: [], sides: [], volume: ((this.brim ? 1 : FULL) * points.length * SPECK) / 3, air: levelAir() }, true);
   }
 
   /** The liquid went with the piece, unless all of it was thrown out before. */
@@ -336,6 +338,12 @@ export class Liquids {
       if (cut.length > 0) kept.push({ key, points: Float32Array.from(cut), middle: middleOf(cut), side });
       return { place: { id: part.id, pose: poses[i]!, reach: reachOf(part, poses[i]!) }, points: Float32Array.from(mine[i]!), openings: kept, side, share: shares[i]! / all, shift: pose.place.clone().sub(poses[i]!.place) };
     });
+  }
+
+  /** A cut has gone by the pocket, so all of it is in this piece from now on. */
+  pass(id: number, state: BodyState, side: Side): void {
+    const whole = this.held.get(id), place = placeOf(state);
+    if (whole) this.divide(id, [{ place, points: whole.pocket.points, openings: whole.pocket.openings, side, share: 1, shift: whole.pose.place.clone().sub(place.pose.place) }]);
   }
 
   /** Puts the parts of a pocket in the place of the whole. */
@@ -561,10 +569,15 @@ export class Liquids {
   }
 
   private look(pocket: Pocket, pose: Pose, sorted: Float32Array): PocketView {
+    if (this.isBrim(pocket)) return { pose, surface: BRIM, full: 1, inside: null };
     const surface = findSurface(pocket, pose, sorted), all = SPECK * (pocket.points.length / 3), over = pocket.volume - all;
     // What does not fit stands above the opening, and runs off.
     const wide = over > 0 ? pocket.openings.reduce((sum, { points }) => sum + (points.length / 3) * GRAIN ** 2, 0) : 0;
     return { pose, surface: wide > 0 ? { ...surface, height: surface.height + (pocket.size * over) / wide } : surface, full: Math.min(1, pocket.volume / all), inside: null };
+  }
+
+  private isBrim({ volume, points, openings }: Pocket): boolean {
+    return this.brim && openings.length === 0 && volume > (0.999 * SPECK * points.length) / 3;
   }
 
   /** Moves the pocket with its piece, and the air in it. */
@@ -583,7 +596,7 @@ export class Liquids {
       return;
     }
     const wasStill = one.still && !moved && pocket.volume === one.shown;
-    one.still = moveAir(pocket, { change, pose, last: one.last }, thicknessOf(pocket.liquid).damping, dt, gravity) && !moved;
+    one.still = (this.isBrim(pocket) || moveAir(pocket, { change, pose, last: one.last }, thicknessOf(pocket.liquid).damping, dt, gravity)) && !moved;
     if (wasStill && one.still) return;
     this.refresh(one);
   }

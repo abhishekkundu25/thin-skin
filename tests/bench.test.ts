@@ -1,0 +1,263 @@
+import { describe, expect, test } from "vitest";
+import type { BodyState, MouldId } from "../src/core/types";
+import { CORES, coreField } from "../src/geometry/core";
+import { polygonise } from "../src/geometry/polygonise";
+import { JellyBench, type Scene } from "../src/thin/bench/bench";
+import { EYE } from "../src/thin/bench/feel";
+import { FILLED } from "../src/thin/bench/filled";
+import { MM, PEELED, type GameEvent, type Order, type Spot } from "../src/thin/contract";
+
+const FRAME = 1 / 60, SCREENS = { computer: { x: 7.2, y: 4.5 }, phone: { x: 4.05, y: 8.77 } } as const;
+const nobody: Scene = { addBody() {}, updateBody() {}, removeBody() {}, setLiquids() {} };
+type Shave = Extract<GameEvent, { kind: "shave" }>;
+type Burst = Extract<GameEvent, { kind: "burst" }>;
+
+const order = (more: Partial<Order> = {}): Order => ({ id: 1, mould: "dome", flavour: "lime", liquid: "honey", size: 2.5, turn: 0.1, lean: 0, swing: 0, beat: 0.3, ...more });
+
+function randomOf(seed: number): () => number {
+  return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+}
+
+/** A bench with a jelly that can be cut. */
+function hanging(more: Partial<Order> = {}, half: Spot = SCREENS.computer): JellyBench {
+  const bench = new JellyBench(nobody);
+  bench.resize(half);
+  bench.do({ kind: "hang", order: order(more) });
+  for (let i = 0; i < 24; i++) bench.step(FRAME);
+  return bench;
+}
+
+function play(bench: JellyBench, seconds: number): GameEvent[] {
+  const events: GameEvent[] = [];
+  for (let t = 0; t < seconds - 1e-9; t += FRAME) events.push(...bench.step(FRAME));
+  return events;
+}
+
+/** A straight swipe in so many frames. */
+function swipe(bench: JellyBench, from: Spot, to: Spot, frames = 5): GameEvent[] {
+  const events: GameEvent[] = [], at = (t: number): Spot => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+  bench.stroke("start", at(0));
+  for (let k = 1; k <= frames; k++) {
+    bench.stroke("move", at((k - 0.5) / frames));
+    bench.stroke(k === frames ? "end" : "move", at(k / frames));
+    events.push(...bench.step(FRAME));
+  }
+  return events;
+}
+
+/** Across the picture, so far from the middle in this direction. */
+const across = (bench: JellyBench, angle: number, off: number): readonly [Spot, Spot] => {
+  const x = Math.cos(angle), y = Math.sin(angle), long = Math.min(bench.half.x, bench.half.y) - 0.1;
+  return [{ x: off * x - long * y, y: off * y + long * x }, { x: off * x + long * y, y: off * y - long * x }];
+};
+
+const pointsOf = new Map<MouldId, Float64Array>();
+/** The honey of a mould as very many points. */
+function finely(mould: MouldId): Float64Array {
+  let points = pointsOf.get(mould);
+  if (!points) pointsOf.set(mould, (points = polygonise(coreField(CORES[mould]), [-1.2, -0.1, -1.2], [1.2, 1.7, 1.2], 0.02).points));
+  return points;
+}
+
+/** Takes places at rest to where they are now, by looking for the cell that each is in. Slow, and by other means than the bench. */
+function carried({ shape: { lattice: { cells, nodeRest, cellSize } }, position }: Pick<BodyState, "shape" | "position">, points: Float64Array): Float64Array {
+  const cube = new Map<string, number>(), out = new Float64Array(points.length);
+  for (let c = 0; c < cells.length; c += 8) cube.set([0, 1, 2].map((k) => Math.round(nodeRest[3 * cells[c]! + k]! / cellSize)).join(), c);
+  for (let i = 0; i < points.length; i += 3) {
+    const first = [0, 1, 2].map((k) => Math.floor(points[i + k]! / cellSize)), c = cube.get(first.join());
+    if (c === undefined) throw new Error("honey outside of the jelly");
+    const [u, v, w] = first.map((a, k) => points[i + k]! / cellSize - a) as [number, number, number];
+    for (let k = 0; k < 8; k++) for (let a = 0; a < 3; a++) out[i + a]! += (k & 1 ? u : 1 - u) * (k & 2 ? v : 1 - v) * (k & 4 ? w : 1 - w) * position[3 * cells[c + k]! + a]!;
+  }
+  return out;
+}
+
+/** The distance of all these places from the plane through the eye and a line of the picture. */
+function fromPlane(places: Float64Array, a: Spot, b: Spot): Float64Array {
+  const u = [a.x, a.y, -EYE], v = [b.x, b.y, -EYE], n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!], long = Math.hypot(...n);
+  return Float64Array.from({ length: places.length / 3 }, (_, i) => (n[0]! * places[3 * i]! + n[1]! * places[3 * i + 1]! + n[2]! * (places[3 * i + 2]! - EYE)) / long);
+}
+
+/** The body that hangs there. */
+const bodyOf = (bench: JellyBench): Pick<BodyState, "shape" | "position"> => {
+  const { shape, position } = [...bench.pieces.values()].find(({ state }) => state.fall === 0)!.state;
+  return { shape, position: position.slice() };
+};
+const kinds = (events: readonly GameEvent[]) => events.filter(({ kind }) => kind !== "blade" && kind !== "stroke").map(({ kind }) => kind);
+
+describe("a jelly", () => {
+  test.each(Object.entries(SCREENS))("comes in on a %s, and can be cut within 0.4 seconds", (_, half) => {
+    const bench = new JellyBench(nobody);
+    bench.resize(half);
+    bench.do({ kind: "hang", order: order() });
+    const events = play(bench, 0.4);
+    expect(kinds(events)).toEqual(["hung"]);
+    const [hung] = events;
+    if (hung?.kind !== "hung") throw new Error();
+    expect(Math.hypot(hung.at.x, hung.at.y)).toBeLessThan(0.1);
+    expect(hung.skin).toBeCloseTo(0.165 * 2.5 * MM, 1);
+    expect(kinds(swipe(bench, ...across(bench, 0, 2.1)))).toEqual(["shave"]);
+  });
+
+  test("turns as fast as it was ordered, and swings to both sides", () => {
+    const bench = hanging({ turn: 0.25, swing: 0.8, beat: 0.5 });
+    play(bench, 2);
+    const angle = () => {
+      const { shape: { lattice: { nodeRest } }, position } = bodyOf(bench);
+      let x = 0, z = 0;
+      for (let i = 0; i < position.length; i += 3) (x += nodeRest[i]! * position[i]!), (z -= nodeRest[i]! * position[i + 2]!);
+      return Math.atan2(z, x);
+    };
+    const xs: number[] = [], before = angle();
+    for (let i = 0; i < 60; i++) {
+      bench.step(FRAME);
+      xs.push([...bench.pieces.values()][0]!.state.middle[0]);
+    }
+    expect((((angle() - before) / (2 * Math.PI) + 1.5) % 1) - 0.5).toBeCloseTo(0.25, 1);
+    play(bench, 1);
+    for (let i = 0; i < 60; i++) xs.push((bench.step(FRAME), [...bench.pieces.values()][0]!.state.middle[0]));
+    expect(Math.max(...xs)).toBeGreaterThan(0.7);
+    expect(Math.min(...xs)).toBeLessThan(-0.7);
+  });
+
+  test("goes up and away when it is taken, and the next can come at once", () => {
+    const bench = hanging();
+    bench.do({ kind: "take" });
+    bench.do({ kind: "hang", order: order({ id: 2, mould: "cube" }) });
+    const events = play(bench, 0.6);
+    expect(kinds(events).sort()).toEqual(["gone", "hung"]);
+    expect(events.find(({ kind }) => kind === "gone")).toMatchObject({ id: 1 });
+    expect(events.find(({ kind }) => kind === "hung")).toMatchObject({ id: 2 });
+    expect(bench.pieces.size).toBe(1);
+  });
+});
+
+describe("the skin", () => {
+  test("is told as it is, to a hundredth of a millimetre, also while the jelly wobbles", () => {
+    const random = randomOf(5), off: number[] = [];
+    let shaves = 0, bursts = 0;
+    for (let round = 0; round < 65; round++) {
+      const mould = FILLED[round % FILLED.length]!, bench = hanging({ mould, size: 2 + random(), turn: 0.4 * random() - 0.2, lean: random() - 0.5, swing: 0.6 * random() });
+      for (let cut = 0; cut < 3; cut++) {
+        // Often at once after the last one, when it still moves.
+        play(bench, 0.4 * random() * random());
+        const angle = 6.3 * random(), places = carried(bodyOf(bench), finely(mould)), x = Math.cos(angle), y = Math.sin(angle);
+        let far = -Infinity;
+        for (let i = 0; i < places.length; i += 3) far = Math.max(far, ((x * places[i]! + y * places[i + 1]!) * EYE) / (EYE - places[i + 2]!));
+        // In one frame, so that the jelly is where it was looked at.
+        const events = swipe(bench, ...across(bench, angle, far + 0.25 * random() - 0.05), 1);
+        const told = events.find((event): event is Shave | Burst => event.kind === "shave" || event.kind === "burst");
+        if (!told) continue;
+        const distances = fromPlane(places, told.from, told.to), low = Math.min(...distances), high = Math.max(...distances);
+        if (told.kind === "burst") {
+          bursts++;
+          expect(low < 0 && high > 0).toBe(true);
+          off.push(told.deep - Math.min(high, -low) * MM);
+          break;
+        }
+        shaves++;
+        // A few points can lie a little in front of others that are farther out.
+        expect(low > -2e-4 || high < 2e-4).toBe(true);
+        off.push(told.skin - (low > -high ? low : -high) * MM);
+      }
+    }
+    expect(shaves).toBeGreaterThan(60);
+    expect(bursts).toBeGreaterThan(10);
+    expect(Math.max(...off)).toBeLessThan(0.01);
+    // The nearest place mostly lies between the points here, which then find a little more skin than there is.
+    expect(Math.min(...off)).toBeGreaterThan(-0.04);
+  }, 30_000);
+
+  test("is told for all sides, with what was there before and how much of the honey is bare", () => {
+    // The walls of these are thicker than what counts as peeled.
+    for (const mould of ["dome", "egg", "cube"] as const) {
+      const bench = hanging({ mould, turn: 0 }), thin = finely(mould), least = new Float64Array(thin.length / 3).fill(Infinity), skins: number[] = [];
+      let left = 1;
+      for (const [angle, skin] of [[0, 0.8], [2, 1.5], [4, 0.3], [0.1, 0.5]] as const) {
+        play(bench, 1.5);
+        const places = carried(bodyOf(bench), thin), x = Math.cos(angle), y = Math.sin(angle);
+        let far = -Infinity;
+        for (let i = 0; i < places.length; i += 3) far = Math.max(far, ((x * places[i]! + y * places[i + 1]!) * EYE) / (EYE - places[i + 2]!));
+        const shave = swipe(bench, ...across(bench, angle, far + skin / MM), 1).find((event): event is Shave => event.kind === "shave")!;
+        expect(shave.skin).toBeCloseTo(skin, 0);
+        const distances = fromPlane(places, shave.from, shave.to);
+        distances.forEach((d, v) => (least[v] = Math.min(least[v]!, Math.abs(d) * MM)));
+        skins.push(shave.skin);
+        expect(shave.thinnest).toBe(Math.min(...skins));
+        // The points here do not lie quite evenly.
+        expect(shave.bare).toBeCloseTo(least.filter((d) => d < PEELED).length / least.length, 1);
+        expect(shave.before).toBeGreaterThan(shave.skin);
+        // Where a first cut was, no more is left than that.
+        if (angle === 0.1) expect(shave.before).toBeLessThan(1);
+        else expect(shave.before).toBeGreaterThan(0.14 * 2.5 * MM);
+        expect(shave.left + shave.slice).toBeCloseTo(left, 5);
+        left = shave.left;
+      }
+      expect(left).toBeLessThan(0.95);
+    }
+  });
+});
+
+describe("a stroke", () => {
+  test("cuts in the frame in which it leaves the jelly, along a straight line from where it came in", () => {
+    const bench = hanging({ turn: 0 }), kindsOf: string[][] = [];
+    play(bench, 1);
+    // A thumb goes in a bow.
+    const at = (t: number): Spot => ({ x: 2.1 + 0.25 * Math.sin(Math.PI * t), y: 4 - 8 * t });
+    bench.stroke("start", at(0));
+    for (let k = 1; k <= 12; k++) {
+      bench.stroke("move", at(k / 12));
+      const events = bench.step(FRAME);
+      kindsOf.push(kinds(events));
+      const shave = events.find((event): event is Shave => event.kind === "shave");
+      if (!shave) continue;
+      // Both ends are where the bow was, and between them it is straight.
+      for (const { x, y } of [shave.from, shave.to]) expect(x).toBeCloseTo(at((4 - y) / 8).x, 1);
+    }
+    const when = kindsOf.findIndex((list) => list.includes("shave"));
+    expect(when).toBeGreaterThan(4);
+    expect(when).toBeLessThan(9);
+  });
+
+  test("that ends inside counts when it was fast and nearly through, and else can be taken back", () => {
+    const lift = (y: number, frames: number) => kinds(swipe(hanging({ turn: 0 }), { x: 2.1, y: 4 }, { x: 2.1, y }, frames));
+    expect(lift(-0.9, 6)).toEqual(["shave"]);
+    expect(lift(0, 6)).toEqual(["past"]);
+    const bench = hanging({ turn: 0 }), events = swipe(bench, { x: 2.1, y: 4 }, { x: 2.1, y: -0.9 }, 6);
+    expect(kinds(events)).toEqual(["shave"]);
+    // It stops before it is lifted.
+    const slow = hanging({ turn: 0 });
+    slow.stroke("start", { x: 2.1, y: 4 });
+    slow.stroke("move", { x: 2.1, y: -0.9 });
+    const told = [...play(slow, 0.3)];
+    slow.stroke("end", { x: 2.1, y: -0.9 });
+    expect(kinds([...told, ...play(slow, 0.1)])).toEqual(["past"]);
+  });
+
+  test("that begins inside counts when it goes through most of the jelly", () => {
+    expect(kinds(swipe(hanging({ turn: 0 }), { x: 2.1, y: 0.1 }, { x: 2.1, y: -4 }))).toEqual(["shave"]);
+    expect(kinds(swipe(hanging({ turn: 0 }), { x: 2.1, y: -1 }, { x: 2.1, y: -4 }))).toEqual(["past"]);
+  });
+
+  test("beside the jelly is told once, and a tap is nothing", () => {
+    const bench = hanging();
+    expect(kinds(swipe(bench, { x: 5, y: 3 }, { x: 5, y: -3 }))).toEqual(["past"]);
+    expect(kinds(swipe(bench, { x: 0, y: 0 }, { x: 0.05, y: 0 }, 1))).toEqual([]);
+    expect(bench.touches({ x: 0, y: 0 })).toBe(true);
+    expect(bench.touches({ x: 4, y: 3 })).toBe(false);
+  });
+});
+
+describe("a burst", () => {
+  test("lets the honey run out, and nothing hangs there any more", () => {
+    const bench = hanging(), events = swipe(bench, ...across(bench, 1.2, 0.5));
+    expect(kinds(events).filter((kind) => kind !== "gush")).toEqual(["burst"]);
+    const burst = events.find((event): event is Burst => event.kind === "burst")!;
+    expect(burst).toMatchObject({ id: 1, liquid: "honey" });
+    expect(burst.thinnest).toBeCloseTo(0.165 * 2.5 * MM, 1);
+    expect(burst.deep).toBeGreaterThan(1);
+    expect(kinds([...events, ...play(bench, 0.5)])).toContain("gush");
+    expect(bench.touches({ x: 0, y: 0 })).toBe(false);
+    expect(kinds(swipe(bench, ...across(bench, 0, 1.9)))).toEqual(["past"]);
+  });
+});

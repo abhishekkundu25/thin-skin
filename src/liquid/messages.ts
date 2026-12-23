@@ -55,6 +55,7 @@ export interface Mail {
   readonly skins: readonly { readonly id: number; readonly length: number }[];
   readonly block: ArrayBuffer;
   readonly coarse: boolean;
+  readonly brim: boolean;
   readonly sky: Sky | null;
   /** Set by hand in the gauge. */
   readonly fixed: Level | null;
