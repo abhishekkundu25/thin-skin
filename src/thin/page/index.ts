@@ -180,6 +180,7 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     place() {
       root.dataset.shape = shapeOf(innerWidth, innerHeight);
       document.documentElement.style.setProperty("--k", String(zoomOf(innerWidth, innerHeight)));
+      hud.fit();
       aim();
     },
   };

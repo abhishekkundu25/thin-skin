@@ -4,7 +4,7 @@ import { boxOf } from "../rules/levels";
 import { Digits } from "./digits";
 import { add } from "./dom";
 import { isCalm, play, spring } from "./motion";
-import { pixelsOf, zoomOf, type Area, type Oval, type Point } from "./places";
+import { pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./places";
 import { Pot } from "./pot";
 import { Tag } from "./tag";
 import { drawTubes, skinOf, tubeLine } from "./tubes";
@@ -32,6 +32,7 @@ export class Hud {
   private grip = 1;
   private shave: Extract<GameEvent, { kind: "shave" }> | null = null;
   private burst: Extract<GameEvent, { kind: "burst" }> | null = null;
+  private area: Area = { left: 0, right: 0, top: 0, bottom: 0 };
   /** What is on its way to the pot, and the seconds until it is there. */
   private coming: { pot: number; wait: number } | null = null;
   private isBest = false;
@@ -117,6 +118,12 @@ export class Hud {
     if (this.golden > 0 && (this.golden -= dt) <= 0) this.plain();
   }
 
+  /** The window has another size: where numbers may stand is between the score and the pot. */
+  fit(): void {
+    const low = shapeOf(innerWidth, innerHeight) === "low", line = this.best.getBoundingClientRect(), pot = this.pot.button.getBoundingClientRect();
+    this.area = { left: 10, right: innerWidth - 10, top: low ? 6 : line.top + 20 * zoomOf(innerWidth, innerHeight), bottom: low ? innerHeight - 6 : pot.top - 4 };
+  }
+
   private get room(): { width: number; height: number } {
     return { width: innerWidth, height: innerHeight };
   }
@@ -124,8 +131,7 @@ export class Hud {
   private say(said: Parameters<Tag["show"]>[0], at: Spot, out: Point): void {
     const { room, box } = this, half = this.half(), zoom = zoomOf(innerWidth, innerHeight), place = pixelsOf(at, half, room), metre = room.height / (2 * half.y);
     const jelly: Oval = { ...pixelsOf({ x: 0, y: 0 }, half, room), wide: box.x * metre, high: box.y * metre };
-    const area: Area = { left: 10, right: room.width - 10, top: 70 * zoom, bottom: room.height - 104 * zoom };
-    this.tag.show(said, place, out, area, jelly, zoom);
+    this.tag.show(said, place, out, this.area, jelly, zoom);
   }
 
   private count({ gain, pot, times, skin, word, need }: Extract<GameEvent, { kind: "pot" }>): void {
@@ -148,9 +154,9 @@ export class Hud {
     c.clearRect(0, 0, WIDE, HIGH);
     drawTubes(c, text, 12, 34, 0.25, 0, "honey", 10);
     const { left, top, width, height } = this.pot.button.getBoundingClientRect(), to = { x: left + width / 2, y: top + height / 2 }, all = READ + FLY;
-    // Below the number, or beside one that stands above the jelly.
-    const above = at.y < pixelsOf({ x: 0, y: this.box.y }, this.half(), this.room).y, aside = at.x + 170 * zoom < innerWidth ? 128 : -112;
-    const from = above ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x + 6 * zoom, y: at.y + 66 * zoom };
+    // Below the number, or beside it where the jelly or the end of the picture is below.
+    const isAside = at.y < pixelsOf({ x: 0, y: this.box.y }, this.half(), this.room).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 128 : -112;
+    const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x + 6 * zoom, y: at.y + 66 * zoom };
     const place = ({ x, y }: Point, size: number) => `translate(${x}px, ${y}px) scale(${size * zoom})`, bend = { x: (from.x + to.x) / 2 + 0.2 * (from.x - to.x), y: Math.min(from.y, to.y) + 0.35 * Math.abs(to.y - from.y) };
     play(board, [
       { transform: place(from, 0.6), opacity: 0 }, { transform: place(from, 1), opacity: 1, offset: 90 / all }, { transform: place(from, 1), opacity: 1, offset: READ / all, easing: "ease-in" },
