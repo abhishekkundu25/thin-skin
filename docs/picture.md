@@ -20,14 +20,17 @@ The hand cuts along lines of sight, in the plane through the eye and its line. S
 
 Whether a line of sight meets the honey is worked out from the formula of the pocket (`geometry/core.ts`) for every pixel. No mesh stands for the honey. Its edge is a bright hair just inside and a dark one just outside, so it shows on whatever is behind it, and where the two meet a cut begins to touch the honey.
 
-`scripts/outline.mjs` measures that in finished pixels: each of 13 moulds, whole and with six cuts, in 16 poses around, 48 directions in each.
+A jelly that wobbles is bent inside as well. The bench says how (`setInterior`, a grid of places at rest), and lines of sight as well as the line of the goal follow that. Everything that does not hang there goes straight from its near face to its far one.
 
-| | Middle | Mean | Within 0.1 mm | Within 0.2 mm |
-|---|---|---|---|---|
-| Full jelly | 0.015 mm | 0.060 mm | 87% | 94% |
-| Simple jelly | 0.015 mm | 0.050 mm | 89% | 95% |
+Two rulers measure it, in millimetres of the game. A jelly is about 50 mm wide.
 
-The rest are mostly places where the ruler finds something sharper than the honey within a millimetre, such as a bubble or an edge behind it. A jelly is about 50 mm wide.
+| | Middle | 95% | Worst |
+|---|---|---|---|
+| `scripts/bench-sight.mjs`: pixels taken for honey, against where a cut turns from a shave into a burst. On the bench while the jelly turns, leans, swings and wobbles, whole and cut, 42900 lines | 0.035 | 0.059 | 0.76 |
+| The same with the renderer of Jelly Slice | | 5.4 | 9.8 |
+| `scripts/outline.mjs`: the edge in the finished picture, where the light and colour of the honey change most. 13 moulds, whole and with six cuts, 16 poses, 48 directions, 19968 places | 0.015 | 0.30 | 0.95 |
+
+A pixel is 0.056 mm there. What is left in the last row are mostly places where that ruler finds something sharper than the honey within a millimetre, such as a bubble or an edge behind it.
 
 **Nothing in the plane of the blade moves by itself.** The eye that drifts, shakes and comes nearer moves only what is behind the jelly.
 

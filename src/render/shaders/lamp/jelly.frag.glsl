@@ -127,21 +127,22 @@ vec3 dropSeen(vec3 point, vec3 view, vec3 normal, vec3 back, float thick, int me
   return body + min(roomAt(reflect(view, normal), 0.6), vec3(12.0)) * (0.045 + fresnel(across, 1.45));
 }
 
-// Everything about the honey in a jelly on one line of sight, over what is behind it.
-vec3 honeySeen(vec3 light, vec3 view, vec3 from, vec3 to, float reach, int core, vec3 front, vec3 haze, vec3 dye, vec3 cloud, float pixel) {
-  Honey honey = meet(from, to, reach);
-  vec3 honeyDye = uAbsorb[LIQUID(core)], honeyCloud = uScatter[LIQUID(core)], amber = goldOf(honeyDye, 0.0), dir = (to - from) / max(reach, 1e-3);
+// Everything about the honey in a jelly on the line of sight at hand, over what is behind it. `reach` is how far there is jelly,
+// `skins` how much of it lies before the honey at the near face and at the far one, and `far` where that is.
+vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float far, vec3 haze, vec3 dye, vec3 cloud, float pixel) {
+  Honey honey = meet(reach);
+  vec3 honeyDye = uAbsorb[LIQUID(core)], honeyCloud = uScatter[LIQUID(core)], amber = goldOf(honeyDye, 0.0);
   float line = honey.beside / pixel, cover = 1.0 - smoothstep(-0.7, 0.7, line), thick = honey.leave - honey.enter, hollow = isOpen ? 1.0 : 0.0;
   vec3 ends[2];
-  for (int i = 0; i < 2; i++) ends[i] = normalize(wallAt(from + dir * (i == 0 ? honey.enter : honey.leave)) * toRest);
+  for (int i = 0; i < 2; i++) ends[i] = normalize(wallAt(restAt(i == 0 ? honey.enter : honey.leave)) * toRest);
   vec3 wall = ends[0], away = ends[1];
   if (honey.met && isOpen) {
-    vec2 left = leftIn(from, dir, honey.enter, honey.leave);
+    vec2 left = leftIn(honey.enter, honey.leave);
     // Only the wall of the pocket is there, where it has run out.
     light = mix(light, roomAt(reflect(view, wall), 1.0), 0.5 * cover * fresnel(max(-dot(view, wall), 0.0), 0.80));
     cover *= smoothstep(0.0, 0.10, left.x);
     thick = left.x;
-    if (left.y > honey.enter + 0.02) wall = normalize(surfaceAt(from + dir * left.y) * toRest);
+    if (left.y > honey.enter + 0.02) wall = normalize(surfaceAt(restAt(left.y)) * toRest);
     honey.enter = max(left.y, honey.enter);
     if (dot(wall, view) > -0.05) wall = normalize(wall - (dot(wall, view) + 0.05) * view);
   }
@@ -156,8 +157,8 @@ vec3 honeySeen(vec3 light, vec3 view, vec3 from, vec3 to, float reach, int core,
     vec3 body = lampward * exp(-honeyDye * thick) + held + 0.22 * uMolten * goldOf(honeyDye, 0.6 * thick);
 #ifndef PLAIN
     if (uFine) {
-      vec4 bubble = bubbleIn(from + dir * honey.enter, from + dir * honey.leave, pixel * length(dir));
-      body = mix(body, body * 1.6 + bubble.x * amber * uLamp * exp(-0.5 * honeyDye * bubble.z / length(dir)), bubble.y * (1.0 - hollow));
+      vec4 bubble = bubbleIn(restAt(honey.enter), restAt(honey.leave), pixel / scale);
+      body = mix(body, body * 1.6 + bubble.x * amber * uLamp * exp(-0.5 * honeyDye * bubble.z * scale), bubble.y * (1.0 - hollow));
     }
 #endif
     body = mix(body, roomAt(reflect(view, wall), 1.0), 0.8 * fresnel(across, isOpen ? 1.4 : 1.14));
@@ -172,7 +173,7 @@ vec3 honeySeen(vec3 light, vec3 view, vec3 from, vec3 to, float reach, int core,
   light += amber * uLamp * 0.46 * sure * exp(-pow(hair + 0.75, 2.0) * 2.6);
   // Honey burns behind skin that is nearly gone. From the side one sees that in its edge, and the gap stays dark, or it would
   // look like none.
-  vec3 burning = shineOf(front.z) + 0.8 * shineOf(front.x) * exp(-honeyDye * thick * step(honey.leave, front.y)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey));
+  vec3 burning = shineOf(skins.x) + 0.8 * shineOf(skins.y) * exp(-honeyDye * thick * step(honey.leave, far)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey));
   return light + burning * uShine * mix(1.0, 0.24 * smoothstep(0.70, 1.0, uMolten), hollow);
 }
 
@@ -234,8 +235,9 @@ void main() {
 #ifdef BEHIND
       goesOn = true;
 #endif
-      float reach = goesOn ? chord + 3.0 : chord;
-      light = honeySeen(light, view, frontRest.xyz, goesOn ? frontRest.xyz + toRest * view * reach : backRest.xyz, reach, core, vec3(back.z, chord, front.z), haze, dye, cloud, pixel);
+      lookAlong(core, point, view, chord, frontRest.xyz, backRest.xyz);
+      if (goesOn) restWay = toRest * view;
+      light = honeySeen(light, view, goesOn ? chord + 3.0 : chord, core, vec2(front.z, back.w < -NOTHING ? THICK : back.z), chord, haze, dye, cloud, pixel);
       // Where the cut has opened the pocket there is no jelly to mirror anything.
       if (isOpen && front.z <= 0.0) shine = 0.0;
     }

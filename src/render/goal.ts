@@ -1,6 +1,7 @@
 import type { MouldId } from "../core/types";
 import { CORES, coreField } from "../geometry/core";
 import type { Pose } from "../liquid/pocket";
+import type { Interior } from "./stage";
 
 /** Points on each part of the honey, and directions around it in which it is known how far it reaches. */
 const POINTS = 420;
@@ -42,12 +43,19 @@ export function honeyPoints(mould: MouldId): Float32Array {
  * The line that a straight cut has to get inside of, so that no more than `skin` metres are left between it and the honey: the
  * outline of the honey as the eye has it, moved outwards by that. Writes x and y of `WAYS` places around it.
  */
-export function goalLine(points: Float32Array, { place, turn: { elements: m }, middle }: Pose, eye: number, skin: number, out: Float32Array): void {
+export function goalLine(points: Float32Array, { place, turn: { elements: m }, middle }: Pose, interior: Interior | null, eye: number, skin: number, out: Float32Array): void {
   for (let k = 0; k < WAYS; k++) far[k] = -Infinity;
   for (let i = 0; i < points.length; i += 3) {
-    const u = points[i]! - middle.x, v = points[i + 1]! - middle.y, w = points[i + 2]! - middle.z;
-    const z = m[2]! * u + m[5]! * v + m[8]! * w + place.z, scale = near(eye, z);
-    const x = scale * (m[0]! * u + m[3]! * v + m[6]! * w + place.x), y = scale * (m[1]! * u + m[4]! * v + m[7]! * w + place.y);
+    let u = points[i]! - middle.x, v = points[i + 1]! - middle.y, w = points[i + 2]! - middle.z, x = 0, y = 0, z = 0;
+    for (let round = 0; ; round++) {
+      x = m[0]! * u + m[3]! * v + m[6]! * w + place.x, y = m[1]! * u + m[4]! * v + m[7]! * w + place.y, z = m[2]! * u + m[5]! * v + m[8]! * w + place.z;
+      if (!interior || round === 2) break;
+      // What is there really is another place at rest, by which it goes on to the right one.
+      restIn(interior, x, y, z);
+      u += points[i]! - found[0]!, v += points[i + 1]! - found[1]!, w += points[i + 2]! - found[2]!;
+    }
+    const scale = near(eye, z);
+    x *= scale, y *= scale;
     for (let k = 0; k < WAYS; k++) {
       const reach = COS[k]! * x + SIN[k]! * y;
       if (reach > far[k]!) (far[k] = reach), (depth[k] = scale);
@@ -60,6 +68,18 @@ export function goalLine(points: Float32Array, { place, turn: { elements: m }, m
     const slope = (far[(k + 1) % WAYS]! - far[(k + WAYS - 1) % WAYS]!) / (2 * step);
     out[2 * k] = far[k]! * COS[k]! - slope * SIN[k]!;
     out[2 * k + 1] = far[k]! * SIN[k]! + slope * COS[k]!;
+  }
+}
+
+const found = new Float64Array(3);
+/** The place at rest of one in the world, between the points of the grid. */
+function restIn({ from, size, count, rest }: Interior, x: number, y: number, z: number): void {
+  const most = count - 1, at = (p: number, k: number): number => Math.min(most - 1e-6, Math.max(0, ((p - from[k]!) / size[k]!) * most));
+  const a = at(x, 0), b = at(y, 1), c = at(z, 2), i = Math.floor(a), j = Math.floor(b), l = Math.floor(c), u = a - i, v = b - j, w = c - l;
+  found.fill(0);
+  for (let corner = 0; corner < 8; corner++) {
+    const much = (corner & 1 ? u : 1 - u) * (corner & 2 ? v : 1 - v) * (corner & 4 ? w : 1 - w), n = 4 * (i + (corner & 1) + count * (j + ((corner >> 1) & 1) + count * (l + (corner >> 2))));
+    for (let k = 0; k < 3; k++) found[k]! += much * rest[n + k]!;
   }
 }
 

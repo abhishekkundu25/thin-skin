@@ -57,7 +57,7 @@ try {
         for (const [phase, spot] of strokes) window.page.stroke(phase, spot);
         const events = window.frame(dt, told);
         setTimeout(() => done([...events]), 4);
-      })), [at(frame, events) ?? {}])).map((event) => ({ frame, ...event })));
+      })), [(await at(frame, events)) ?? {}])).map((event) => ({ frame, ...event })));
       if (shots.includes(frame)) taken.push({ label: String(frame), data: await page.screenshot({ scale: "css", ...(clip && { clip }) }) });
     }
     if (taken.length) await sheet(name, taken, options);

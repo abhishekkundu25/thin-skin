@@ -6,6 +6,8 @@ import { polygonise } from "../../geometry/polygonise";
 import { poseOf } from "../../liquid";
 import type { PocketView } from "../../liquid";
 import { FLAVOURS, LIQUIDS, type Stage } from "../../render";
+import { honeyOf, Lodging } from "../bench/honey";
+import { interiorOf } from "../bench/interior";
 import { MM, type Spot } from "../contract";
 
 /** Edge of the cells of the lattice, and of the triangles of the surface. */
@@ -81,7 +83,7 @@ export class Still {
   private size = 2.5;
   private look!: { flavour: (typeof FLAVOURS)[number]; filling: (typeof LIQUIDS)[number] | null };
 
-  constructor(private readonly stage: Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids">) {
+  constructor(private readonly stage: Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids" | "setInterior">) {
     const still = this;
     stage.setLiquids({
       get version() {
@@ -117,7 +119,7 @@ export class Still {
 
   /** Turned around the vertical, then tipped towards the eye and aside. `bend` twists it, to see what a jelly that wobbles does. */
   turn(angle: number, lean = 0, aside = 0, bend = 0): void {
-    const { state: { shape, position }, surface } = this.part, { nodeRest } = shape.lattice, p = new THREE.Vector3(), way = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, 0, aside));
+    const { state: { shape, position } } = this.part, { nodeRest } = shape.lattice, p = new THREE.Vector3(), way = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, 0, aside));
     const up = new THREE.Vector3(0, 1, 0), spin = new THREE.Quaternion();
     for (let i = 0; i < nodeRest.length; i += 3) {
       p.fromArray(nodeRest, i).sub(this.middle).multiplyScalar(this.size);
@@ -125,9 +127,7 @@ export class Still {
       p.x += 0.35 * bend * p.y * p.y;
       p.applyQuaternion(spin).applyQuaternion(way).add(this.at).toArray(position, i);
     }
-    deformSurface(shape, position, surface);
-    this.version++;
-    this.stage.addBody(this.id, shape, surface, { ...this.look, mould: this.mould });
+    this.refresh();
   }
 
   /** Cuts along a line of the picture, and keeps the part with the most honey. Returns the skin that is left there, in millimetres. */
@@ -155,10 +155,11 @@ export class Still {
   }
 
   private refresh(): void {
-    const { state: { shape, position }, surface } = this.part;
+    const { state, surface } = this.part, { shape, position } = state;
     deformSurface(shape, position, surface);
     this.version++;
     this.stage.addBody(this.id, shape, surface, { ...this.look, mould: this.mould });
+    if (this.look.filling) this.stage.setInterior(this.id, interiorOf(honeyOf(this.mould), new Lodging(shape), state, poseOf(state)));
   }
 
   /** Where the honey is in the picture, as the blade has it: points of its wall, packed xy. */

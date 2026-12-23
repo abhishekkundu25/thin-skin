@@ -86,6 +86,8 @@ export interface Stage {
   /** Its surface has changed. */
   updateBody(id: number): void;
   removeBody(id: number): void;
+  /** How the inside of a body is bent, which its surface does not tell. Whoever does not say it gets it straight. */
+  setInterior(id: number, interior: Interior): void;
   setLiquids(liquids: Pick<Liquids, "version" | "film" | "drops" | "viewOf" | "thermostat"> & { coarse: boolean }): void;
   /** One of the DETAILS, or null to let the frame rate choose. Takes effect at once. */
   setQuality(quality: number | null): void;
@@ -93,6 +95,18 @@ export interface Stage {
   render(dt: number, gap?: number): void;
   dispose(): void;
 }
+
+/** Where the places in a box of the world are at rest in a jelly, on a grid of `count` points along each edge. */
+export interface Interior {
+  /** The lowest corner of the box, and its size. */
+  readonly from: readonly [number, number, number];
+  readonly size: readonly [number, number, number];
+  readonly count: number;
+  /** x, y, z and a 1 for each point. x runs fastest, then y. */
+  readonly rest: Float32Array;
+}
+/** Points along each edge of it. */
+export const INTERIOR = 8;
 
 /** What a quality spends. Nothing here may be baked into a shader, or switching would stall while it compiles. */
 interface Detail {
@@ -183,6 +197,9 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   const nothing = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   nothing.needsUpdate = true;
 
+  const interiorData = new Uint16Array(4 * INTERIOR ** 3), interior = new THREE.Data3DTexture(interiorData, INTERIOR, INTERIOR, INTERIOR);
+  Object.assign(interior, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
+
   const seen = MEDIA.map(seenThrough), vectors = (pick: "absorb" | "scatter") => seen.map((dye) => new THREE.Vector3(...dye[pick]));
   const shared = {
     uAbsorb: { value: vectors("absorb") }, uScatter: { value: vectors("scatter") },
@@ -192,6 +209,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     uGlowAt: { value: mood.glows.map(({ at }) => at) }, uGlow: { value: mood.glows.map(({ color }) => color) },
     uAura: { value: bloom[3]!.texture }, uFine: { value: true }, uAlone: { value: false }, uHair: { value: 1 },
     uFaces: { value: Array.from({ length: FACES }, () => new THREE.Vector4()) }, uFaceCount: { value: 0 }, uFaceCore: { value: -1 },
+    uInterior: { value: interior }, uInteriorFrom: { value: new THREE.Vector3() }, uInteriorSize: { value: new THREE.Vector3(1, 1, 1) }, uInteriorCore: { value: -1 },
     uFresh: { value: new THREE.Vector4() }, uFreshMiddle: { value: new THREE.Vector4(0, 0, 0, 1) }, uFreshWay: { value: new THREE.Vector3(1, 0, 0) }, uRun: { value: new THREE.Vector4() },
     uShine: { value: 1 }, uDare: { value: 0 }, uMolten: { value: 0 }, uFlood: { value: mood.flood.color }, uFloodAt: { value: mood.flood.at },
     uViewProjection: { value: new THREE.Matrix4() }, uEye: { value: camera.position }, uForward: { value: new THREE.Vector3(0, 0, -1) },
@@ -219,7 +237,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     ...shared, uFront: { value: front.textures[0] }, uFrontRest: { value: front.textures[1] }, uBack: { value: back.textures[0] }, uBackRest: { value: back.textures[1] },
     // Behind the second layer is only the room, which cannot be read while it is drawn on. The lights around are enough.
     uScene: { value: i === 0 ? behind.texture : nothing },
-  }, { LAMPS, MARCH, LOOKS, FACES, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
+  }, { LAMPS, MARCH, LOOKS, FACES, INTERIOR, MM: MM.toFixed(1), ...(i === 1 ? { BEHIND: 1 } : {}), ...defines }, [cores.block, cores.shares]))) as [ScreenPass[], ScreenPass[]];
   const bloomDown = new ScreenPass(bloomFragment, { uSource: { value: null }, uFirst: { value: false } });
   const bloomUp = new ScreenPass(bloomUpFragment, { uSource: { value: null }, uGain: { value: 0.8 } });
   Object.assign(bloomUp.material, add);
@@ -328,7 +346,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
   function showHanging(): void {
     const pose = hanging && liquids?.viewOf(hanging.id)?.pose, { fresh, need } = mood;
     if (!pose) return overlay.setGoal(null);
-    if (overlay.goal > 0.005) goalLine(honeyPoints(hanging!.mould), pose, eye, need / MM, goalAt);
+    if (overlay.goal > 0.005) goalLine(honeyPoints(hanging!.mould), pose, inside?.id === hanging!.id ? inside.interior : null, eye, need / MM, goalAt);
     overlay.setGoal(overlay.goal > 0.005 ? goalAt : null);
     shared.uRun.value.set(fresh.run, fresh.running, fresh.around, fresh.glinting);
     if (fresh.running + fresh.glinting === 0) return;
@@ -439,6 +457,9 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     liquids = given;
   }
 
+  /** The body whose inside is known, and how that is. */
+  let inside: { readonly id: number; readonly interior: Interior } | null = null;
+
   /** The jelly with honey that has come last, or was cut last, and the faces that cuts have left on it. */
   let hanging: { readonly id: number; readonly mould: MouldId } | null = null, cutFaces: Face[] = [];
 
@@ -460,6 +481,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
     herd.remove(id);
     cores.remove(id);
     if (hanging?.id === id) hanging = null;
+    if (inside?.id === id) (inside = null), (shared.uInteriorCore.value = -1);
     moved = true;
   }
 
@@ -491,6 +513,16 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       herd.move(id);
       moved = true;
     },
+    setInterior(id, given) {
+      const { from, size, count, rest } = given, core = cores.slotOf(id);
+      if (count !== INTERIOR || core < 0) return;
+      inside = { id, interior: given };
+      shared.uInteriorCore.value = core;
+      shared.uInteriorFrom.value.set(...from);
+      shared.uInteriorSize.value.set(...size);
+      for (let i = 0; i < rest.length; i++) interiorData[i] = THREE.DataUtils.toHalfFloat(rest[i]!);
+      interior.needsUpdate = true;
+    },
     setLiquids(all) {
       liquids = all;
       all.coarse = detail.coarse;
@@ -512,6 +544,7 @@ export function createStage(canvas: HTMLCanvasElement, eye: number, isPlain = fa
       for (const pass of [...shades, ...simple, room, bloomDown, bloomUp, develop]) pass.dispose();
       for (const target of [behind, picture, ...bloom, ...layers.flatMap(({ front, back }) => [front, back])]) target.dispose();
       nothing.dispose();
+      interior.dispose();
       renderer.dispose();
     },
   };

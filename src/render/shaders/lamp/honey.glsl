@@ -4,6 +4,7 @@
 // points is therefore called in a loop, from one place.
 mat4 airOf;
 mat3 toRest;
+float scale; // metres in the world in a unit at rest
 bool isOpen; // whether honey can run out, so that a grid says where it still is
 float fullness;
 
@@ -11,8 +12,38 @@ void openCore(int core) {
   openForm(core);
   airOf = AIR(core);
   toRest = TO_REST(core);
+  scale = MILLIMETRES(core) / MM;
   isOpen = airOf[0].w >= 0.0;
   fullness = FULLNESS(core);
+}
+
+// Where the places in a box of the world around the honey of the jelly that hangs there are at rest. It is bent inside as well
+// when it wobbles, which its two faces do not tell. See thin/bench/interior.ts.
+uniform highp sampler3D uInterior;
+uniform vec3 uInteriorFrom;
+uniform vec3 uInteriorSize;
+uniform int uInteriorCore; // which jelly that is, or -1
+
+// The line of sight at hand. In any other jelly its places at rest go straight from the near face to the far one.
+vec3 sightFrom, sightWay, restFrom, restWay;
+bool isMapped;
+
+// The place at rest of the one on the line of sight that is `t` metres behind the near face.
+vec3 restAt(float t) {
+  if (!isMapped) return restFrom + restWay * t;
+  vec3 world = sightFrom + sightWay * t, near = clamp(world, uInteriorFrom, uInteriorFrom + uInteriorSize);
+  return textureLod(uInterior, ((near - uInteriorFrom) / uInteriorSize * float(INTERIOR - 1) + 0.5) / float(INTERIOR), 0.0).xyz + toRest * (world - near);
+}
+
+// Prepares it for the line from a near face, given with its place at rest, to a far one.
+void lookAlong(int core, vec3 from, vec3 way, float len, vec3 a, vec3 b) {
+  sightFrom = from;
+  sightWay = way;
+  isMapped = core == uInteriorCore;
+  restFrom = a;
+  restWay = (b - a) / max(len, 1e-4);
+  // At a rim the far face can be missing, or be that of something else.
+  if (abs(length(restWay) * scale - 1.0) > 0.5) restWay = toRest * way;
 }
 
 // How much of each corner of a grid in an open pocket is honey, four corners in a word. See liquid/inside.ts.
@@ -44,12 +75,12 @@ float airAt(vec3 rest) {
 #endif
 }
 
-// What is left in an open pocket along a line of sight, between two distances from `from`: how thick it is all together, and
-// where it begins, or -1.
-vec2 leftIn(vec3 from, vec3 dir, float enter, float leave) {
+// What is left in an open pocket on the line of sight, between two distances: how thick it is all together, and where it
+// begins, or -1.
+vec2 leftIn(float enter, float leave) {
   float stride = (leave - enter) / float(LOOKS), thick = 0.0, first = -1.0, before = 1.0;
   for (int i = 0; i < LOOKS; i++) {
-    float t = enter + (float(i) + 0.5) * stride, d = airAt(from + dir * t);
+    float t = enter + (float(i) + 0.5) * stride, d = airAt(restAt(t));
     if (first < 0.0 && d < 0.0) first = i == 0 ? enter : t - stride * clamp(-d / (before - d), 0.0, 1.0);
     thick += clamp(0.5 - d / 0.05, 0.0, 1.0) * stride;
     before = d;
@@ -90,11 +121,12 @@ vec3 wallAt(vec3 rest) {
   return out3;
 }
 
+// Where the line of sight goes through the honey, in metres in the world.
 struct Honey {
   bool met;
-  float enter; // along the line of sight, in the world
+  float enter;
   float leave;
-  float beside; // how far the line of sight goes past the honey, below 0 through it
+  float beside; // how far it goes past the honey, below 0 through it
   vec3 near; // the place at rest where it is nearest to the honey, or deepest in it
 };
 
@@ -109,32 +141,32 @@ float gapAt(int core, Honey honey) {
   if (core != uFaceCore) return THICK;
   float out3 = NOWHERE;
   for (int i = 0; i < uFaceCount; i++) out3 = min(out3, uFaces[i].w - dot(uFaces[i].xyz, honey.near));
-  return max(out3, 0.0) * MILLIMETRES(core) + max(honey.beside, 0.0) * MM;
+  return (max(out3, 0.0) * scale + max(honey.beside, 0.0)) * MM;
 }
 
-// `a` and `b` are the ends of the line at rest, `len` its length in the world. A line that only just touches must be told from
-// one that only just does not, since that is the outline by which the hand aims.
-Honey meet(vec3 a, vec3 b, float len) {
-  Honey honey = Honey(false, len, len, NOWHERE, a);
-  float reach = length(b - a);
+// `reach` is how far there is jelly. A line that only just touches the honey must be told from one that only just does not,
+// since that is the edge by which the hand aims.
+Honey meet(float reach) {
+  Honey honey = Honey(false, reach, reach, NOWHERE, restAt(0.0));
   if (reach < 1e-3) return honey;
-  vec3 dir = (b - a) / reach, off = a - blobBall.xyz;
-  // A little more than the ball around the honey, for the light around it.
-  float wide = blobBall.w + 0.25, along = dot(off, dir), inside = along * along - dot(off, off) + wide * wide, world = len / reach;
+  // A little more than the ball around the honey, for the light around it, and because jelly may be bent.
+  vec3 off = honey.near - blobBall.xyz, way = toRest * sightWay;
+  float wide = blobBall.w + 0.28, square = dot(way, way), along = dot(off, way), inside = along * along - square * (dot(off, off) - wide * wide);
   if (inside <= 0.0) return honey;
-  float t = max(-along - sqrt(inside), 0.0), end = min(sqrt(inside) - along, reach), before = NOWHERE, last = t;
+  float t = max((-along - sqrt(inside)) / square, 0.0), end = min((sqrt(inside) - along) / square, reach), before = NOWHERE, last = t, least = 0.014 * scale, touch = 0.001 * scale;
   // The last three points, by which it is known where between them the line comes nearest.
   vec3 at3 = vec3(t), d3 = vec3(NOWHERE);
   bool isLast = false;
   for (int i = 0; i < MARCH; i++) {
-    float d = coreAt(a + dir * t);
+    vec3 rest = restAt(t);
+    float d = coreAt(rest) * scale;
     if (isLast) {
-      honey.beside = d * world;
-      honey.near = a + dir * t;
+      honey.beside = d;
+      honey.near = rest;
       break;
     }
     bool isIn = honey.met;
-    if (isIn ? d > -0.001 : d < 0.001) {
+    if (isIn ? d > -touch : d < touch) {
       // Between this point and the one before.
       float at = before == NOWHERE ? t : mix(last, t, clamp(before / (before - d), 0.0, 1.0));
       if (isIn) honey.leave = at;
@@ -149,18 +181,17 @@ Honey meet(vec3 a, vec3 b, float len) {
     last = t;
     at3 = vec3(at3.yz, t);
     d3 = vec3(d3.yz, d);
-    bool turns = !honey.met && d3.x < NOWHERE && d3.y <= d3.x && d3.y <= d3.z && d3.y * world < honey.beside;
-    if (turns || (!honey.met && d * world < honey.beside)) {
-      honey.beside = min(d, d3.y) * world;
-      honey.near = a + dir * (turns ? at3.y : t);
+    if (!honey.met && d < honey.beside) {
+      honey.beside = d;
+      honey.near = rest;
     }
-    if (turns) {
+    if (!honey.met && d3.x < NOWHERE && d3.y <= d3.x && d3.y <= d3.z && d3.y <= honey.beside) {
       // The lowest point of a curve through all three.
       float u = at3.x - at3.y, v = at3.z - at3.y, p = (d3.x - d3.y) / u, q = (d3.z - d3.y) / v, bend = (q - p) / (v - u);
       if (bend > 0.0) {
-        float off3 = clamp(-0.5 * (p - bend * u) / bend, u, v);
-        honey.near = a + dir * (at3.y + off3);
-        honey.beside = max(d3.y + off3 * (p - bend * u + bend * off3), 0.0) * world;
+        float turn = clamp(-0.5 * (p - bend * u) / bend, u, v);
+        honey.near = rest + way * (at3.y + turn - t);
+        honey.beside = max(d3.y + turn * (p - bend * u + bend * turn), 0.0);
       }
     }
     if (isLast || (t >= end && honey.met)) {
@@ -169,9 +200,7 @@ Honey meet(vec3 a, vec3 b, float len) {
       isLast = true;
       t = 0.5 * (honey.enter + honey.leave);
     } else if (t >= end) break;
-    else t = min(t + max(0.92 * abs(d), 0.014), end);
+    else t = min(t + max(0.92 * abs(d), least), end);
   }
-  honey.enter = honey.met ? honey.enter * world : len;
-  honey.leave = honey.met ? min(honey.leave * world, len) : len;
   return honey;
 }

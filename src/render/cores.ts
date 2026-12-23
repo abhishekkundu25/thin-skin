@@ -61,6 +61,11 @@ export class Cores {
     this.slots.delete(id);
   }
 
+  /** The number of the pocket of a body as the shaders have it, from 0 on, or -1. */
+  slotOf(id: number): number {
+    return this.slots.get(id)?.slot ?? -1;
+  }
+
   private formOf(mould: MouldId, { middle: [x, y, z], scale }: Grain): number {
     const name = [mould, x, y, z, scale].join(" "), known = this.formNames.indexOf(name);
     if (known >= 0) return known;
