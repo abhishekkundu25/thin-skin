@@ -54,6 +54,11 @@ test("a blade that goes into the honey bursts it, by as much as it went in", () 
   expect(through!.deep).toBeGreaterThan(13);
   // Nothing more can happen to it.
   expect(only(straight.swipe(1, 1), "burst")).toEqual([]);
+  // How much was there is the wall, or what a cut has left of it.
+  const shaved = hang(), [{ skin }] = only(shaved.swipe(0, 0.55 * 2.8 + 0.12), "shave") as [Of<"shave">];
+  expect(burst!.before).toBeCloseTo(MM * (0.7 - 0.55) * 2.8, 0);
+  shaved.run(3);
+  expect(only(shaved.swipe(0, 0.55 * 2.8 - 0.05), "burst")[0]!.before).toBeCloseTo(skin, 1);
 });
 
 test("a stroke that takes nothing off goes past, and a touch is no stroke", () => {

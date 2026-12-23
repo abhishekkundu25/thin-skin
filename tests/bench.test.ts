@@ -441,6 +441,19 @@ describe("a burst", () => {
     expect(shaves).toBeGreaterThan(15);
   });
 
+  test("tells how much jelly there was on that side, which is the wall or what a cut has left of it", () => {
+    const edge = (bench: JellyBench) => carried(bodyOf(bench), finely("cube")).reduce((far, x, i, all) => (i % 3 ? far : Math.max(far, (x * EYE) / (EYE - all[i + 2]!))), -Infinity);
+    const into = (bench: JellyBench) => swipe(bench, ...across(bench, 0, edge(bench) - 0.03)).find((event): event is Burst => event.kind === "burst")!;
+    const whole = hanging({ mould: "cube", turn: 0 }), thin = hanging({ mould: "cube", turn: 0 });
+    // Its half is 0.7 wide and the honey 0.55, at a size of 2.5.
+    expect(into(whole).before).toBeCloseTo(0.15 * 2.5 * MM, -0.5);
+    const { skin } = swipe(thin, ...across(thin, 0, edge(thin) + 0.12)).find((event): event is Shave => event.kind === "shave")!;
+    play(thin, 1.5);
+    const { before, deep } = into(thin);
+    expect(before).toBeCloseTo(skin, 0);
+    expect(deep).toBeCloseTo(0.03 * MM, 1);
+  });
+
   test("lets the honey run out, and nothing hangs there any more", () => {
     const bench = hanging(), before = bench.liquids.volume, events = swipe(bench, ...across(bench, 1.2, 0.5));
     expect(kinds(events).filter((kind) => kind !== "gush")).toEqual(["burst"]);

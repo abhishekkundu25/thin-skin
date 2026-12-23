@@ -121,6 +121,15 @@ export function createFlatBench(half: Spot): FlatBench {
     return false;
   }
 
+  /** How much jelly there is straight out from a point of the honey, until the way leaves what is still there. */
+  function roomOver({ solid: { honey, thick }, faces }: Held, point: number, [nx, ny, nz]: Vec): number {
+    const [x, y, z] = [honey[3 * point]!, honey[3 * point + 1]!, honey[3 * point + 2]!];
+    return faces.reduce((far, { normal: [fx, fy, fz], far: edge }) => {
+      const out = fx * nx + fy * ny + fz * nz;
+      return out > 1e-6 ? Math.min(far, (edge - fx * x - fy * y - fz * z) / out) : far;
+    }, thick(point, [nx, ny, nz]));
+  }
+
   /** As on the real bench it is cut as it was when the blade passed the honey, half way through. `took` is how long it was in the jelly. */
   function cut(one: Held, from: Spot, to: Spot, speed: number, took: number): void {
     const { order: { id, size, liquid, flavour }, solid: { honey, inside, share }, stays, over } = one, now = pose(one, -0.5 * took * pace), see = seer(now);
@@ -136,9 +145,9 @@ export function createFlatBench(half: Spot): FlatBench {
     hits++;
     if (below > 0 && above > 0) {
       // From whichever side it went in less far.
-      const at = honey.subarray(below < above ? low : high), deep = MM * size * Math.min(below, above), spot = see(at[0]!, at[1]!, at[2]!);
+      const point = below < above ? low : high, out = below < above ? -1 : 1, deep = MM * size * Math.min(below, above), spot = see(honey[point]!, honey[point + 1]!, honey[point + 2]!);
       one.burst = true;
-      events.push({ kind: "burst", time, id, at: spot, from, to, speed, deep, thinnest: one.thinnest, liquid, flavour });
+      events.push({ kind: "burst", time, id, at: spot, from, to, speed, deep, before: MM * size * roomOver(one, point / 3, [out * normal[0], out * normal[1], out * normal[2]]), thinnest: one.thinnest, liquid, flavour });
       events.push({ kind: "gush", time, at: spot, liquid, strength: 1 });
       return;
     }
@@ -149,13 +158,7 @@ export function createFlatBench(half: Spot): FlatBench {
     for (let i = 0; i < stays.length; i++) if (stays[i] && along(inside, 3 * i) > far) gone++;
     if (gone < LEAST * stays.length) return void events.push({ kind: "past", time, stroke, at: to });
     for (let i = 0; i < stays.length; i++) if (along(inside, 3 * i) > far) stays[i] = 0;
-    const [x, y, z] = [honey[near]!, honey[near + 1]!, honey[near + 2]!];
-    // Straight out from where the honey is nearest, until the way leaves what was there.
-    let before = one.solid.thick(near / 3, normal);
-    for (const face of one.faces) {
-      const out = face.normal[0] * normal[0] + face.normal[1] * normal[1] + face.normal[2] * normal[2];
-      if (out > 1e-6) before = Math.min(before, (face.far - face.normal[0] * x - face.normal[1] * y - face.normal[2] * z) / out);
-    }
+    const [x, y, z] = [honey[near]!, honey[near + 1]!, honey[near + 2]!], before = roomOver(one, near / 3, normal);
     one.faces = [...one.faces, { normal, far }];
     one.left -= gone / stays.length;
     let bare = 0;

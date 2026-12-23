@@ -87,8 +87,9 @@ export type GameEvent =
       readonly from: Spot;
       readonly to: Spot;
       readonly speed: number;
-      /** How far the blade went in, and so by how much it was too deep. */
+      /** How far the blade went in, and so by how much it was too deep, and how much jelly there was on that side before. */
       readonly deep: number;
+      readonly before?: number;
       readonly thinnest: number;
       readonly liquid: LiquidId;
       readonly flavour: string;

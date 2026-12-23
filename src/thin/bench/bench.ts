@@ -415,7 +415,7 @@ export class JellyBench implements Bench {
       const isAbove = high < -low;
       // Only the line goes on into the honey, but the blade was never near it.
       if (!this.wasThere(line, isAbove ? highAt : lowAt, isAbove ? all : all.map((d) => -d))) return;
-      return this.burst(jelly, line, plane, { wide: high - low, ...(isAbove ? { deep: high, at: highAt } : { deep: -low, at: lowAt }) });
+      return this.burst(jelly, line, plane, { wide: high - low, out: isAbove ? 1 : -1, ...(isAbove ? { deep: high, at: highAt } : { deep: -low, at: lowAt }) });
     }
     const { piece } = jelly, side = low >= 0 ? 1 : -1, wobble = this.flight.wobbleOf(piece.state), made = this.part(jelly, line, plane, side, Math.min(Math.abs(low), Math.abs(high)));
     if (!made) return;
@@ -521,11 +521,11 @@ export class JellyBench implements Bench {
     });
   }
 
-  /** The honey was hit, and comes out of both sides. `at` is where it reaches farthest beyond the plane. */
-  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, wide, at }: { readonly deep: number; readonly wide: number; readonly at: Vec }): void {
-    const { piece, thread, order: { id, liquid, flavour }, thinnest, pose } = jelly, { from, to, speed } = line;
+  /** The honey was hit, and comes out of both sides. `at` is where it reaches farthest beyond the plane, and `out` whether that is along its normal or against it. */
+  private burst(jelly: Jelly, line: Line, plane: CutPlane, { deep, wide, at, out }: { readonly deep: number; readonly wide: number; readonly at: Vec; readonly out: 1 | -1 }): void {
+    const { piece, thread, order: { id, liquid, flavour }, thinnest, pose } = jelly, { from, to, speed } = line, before = thickness(piece, at, plane.normal.map((n) => out * n) as Vec);
     this.hasCut = true;
-    this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, thinnest: thinnest * MM, liquid, flavour });
+    this.events.push({ kind: "burst", time: this.time, id, at: seen(...at), from, to, speed, deep: deep * MM, before: before * MM, thinnest: thinnest * MM, liquid, flavour });
     this.jelly = this.look_ = null;
     this.last = { x: seen(...at).x, liquid, much: this.liquids.volumeIn(piece.state.id) || 1 };
     const parts = this.split(piece, plane), point = toRest(pose, ...at);
