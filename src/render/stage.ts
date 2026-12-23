@@ -44,7 +44,7 @@ export interface Mood {
   lamp: number;
   /** How much brighter than usual honey shines through thin skin: 1 as usual. */
   shine: number;
-  /** So many millimetres of skin show like one, on a screen where nobody can cut finer. */
+  /** So many millimetres of skin behind a cut show like one, on a screen where nobody can cut finer. */
   grip: number;
   /** 0 to 1: how much is at stake. The lamp draws in and gets redder, and what is behind the jelly comes nearer. */
   dare: number;

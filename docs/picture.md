@@ -29,14 +29,14 @@ Two rulers measure it, in millimetres of the game. A jelly is about 50 mm wide, 
 |---|---|---|---|
 | `scripts/bench-sight.mjs`: pixels taken for honey, against where a cut turns from a shave into a burst. On the bench while the jelly turns, leans, swings and wobbles, whole and cut, 42900 lines | 0.028 | 0.056 | 0.32 |
 | The same with the renderer of Jelly Slice | | 5.4 | 9.8 |
-| `scripts/outline.mjs`: the edge in the finished picture, where the light and colour of the honey change most. 13 moulds, whole and with six cuts, 16 poses, 48 directions, 19968 places. 93% are within 0.1 mm | 0.010 | 0.11 | 0.95 |
+| `scripts/outline.mjs`: the edge in the finished picture, where the light and colour of the honey change most. 13 moulds, whole and with six cuts, 16 poses, 48 directions, 19968 places. 88% are within 0.1 mm and 97% within 0.2 | 0.019 | 0.12 | 0.95 |
 
 What is left in the last row are mostly places where that ruler finds something sharper than the honey within a millimetre, such as a bubble or an edge behind it.
 
 **Nothing in the plane of the blade moves by itself.** The eye that drifts, shakes and comes nearer moves only what is behind the jelly.
 
 ## Thin glows
-`shineOf` in `jelly.frag.glsl` turns millimetres of skin into light: deep amber from about 5 mm on, gold at 1, white hot at 0.1, more with every halving. It is used in three places:
+`shineOf` in `jelly.frag.glsl` turns millimetres of skin into light: deep amber from about 5 mm on, gold at 1, white hot at 0.1, more with every halving. Behind a cut, `grip` makes it hotter where nobody can cut as finely, but not wider. The honey itself is kept deep, so that there is room above it. The light is used in three places:
 
 - on every face, for the skin behind it there, which `faces.frag.glsl` finds from the formula of the pocket with full precision
 - on the far side, seen through everything

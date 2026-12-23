@@ -22,7 +22,7 @@ uniform vec3 uRayY;
 uniform float uFocusZ;
 uniform bool uFine; // whether there is time for what is small
 uniform float uShine; // how much brighter than usual honey shows through thin skin
-uniform float uGrip; // so many millimetres of skin show like one
+uniform float uGrip; // so many millimetres of skin behind a cut show like one
 uniform float uMolten; // how much light is still in honey that runs out
 uniform vec4 uFresh; // the face of the last cut at rest, where dot(xyz, p) = w
 uniform vec4 uFreshMiddle; // and how far it reaches from there
@@ -63,10 +63,10 @@ vec3 behindIt(vec3 at, vec3 dir, float blur) {
   return mix(room, here.rgb, here.a);
 }
 
-// The light that comes through so many millimetres of skin: next to nothing at first, and hotter with every halving.
-vec3 shineOf(float skin) {
-  skin /= uGrip;
-  float halvings = log2(3.0 / max(skin, 0.05));
+// The light that comes through so many millimetres of skin: next to nothing at first, and hotter with every halving. `grip`
+// makes it hotter, but not wider.
+vec3 shineOf(float skin, float grip) {
+  float halvings = log2(3.0 / max(skin / grip, 0.05));
   vec3 color = mix(vec3(1.0, 0.20, 0.015), vec3(1.0, 0.46, 0.07), smoothstep(-1.0, 2.0, halvings));
   color = mix(color, vec3(1.0, 0.86, 0.55), smoothstep(2.0, 5.4, halvings));
   return color * 0.115 * exp2(0.80 * halvings) * smoothstep(9.0, 3.5, skin);
@@ -130,8 +130,9 @@ vec3 dropSeen(vec3 point, vec3 view, vec3 normal, vec3 back, float thick, int me
 }
 
 // Everything about the honey in a jelly on the line of sight at hand, over what is behind it. `reach` is how far there is jelly,
-// `skins` how much of it lies before the honey at the near face and at the far one, and `far` where that is.
-vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float far, vec3 haze, vec3 dye, vec3 cloud, float pixel) {
+// `skins` how much of it lies before the honey at the near face and at the far one, `grips` how much hotter that
+// shows, and `far` where the far one is.
+vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, vec2 grips, float far, vec3 haze, vec3 dye, vec3 cloud, float pixel) {
   Honey honey = meet(reach);
   vec3 honeyDye = uAbsorb[LIQUID(core)], honeyCloud = uScatter[LIQUID(core)], amber = goldOf(honeyDye, 0.0);
   float line = honey.beside / pixel, cover = 1.0 - smoothstep(-0.7, 0.7, line), thick = honey.leave - honey.enter, hollow = isOpen ? 1.0 : 0.0;
@@ -156,7 +157,8 @@ vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float f
     vec3 total = honeyDye + honeyCloud, lampward = tamed(1.5 * roomAt(bent, 1.0)) + 0.25 * roomAt(bent, 4.5);
     float gathers = smoothstep(0.10, 1.0, -dot(away, uToLamp)) + 0.8 * smoothstep(0.2, 1.0, -dot(wall, uToLamp));
     vec3 held = honeyCloud / total * (1.0 - exp(-total * thick)) * (0.06 + 0.34 * gathers) * roomAt(uToLamp, 3.0);
-    vec3 body = lampward * exp(-honeyDye * thick) + held + 0.22 * uMolten * goldOf(honeyDye, 0.6 * thick);
+    // Deep, so that there is room for the light of thin skin above it.
+    vec3 body = 0.70 * (lampward * exp(-honeyDye * thick) + held) + 0.22 * uMolten * goldOf(honeyDye, 0.6 * thick);
 #ifndef PLAIN
     if (uFine) {
       vec4 bubble = bubbleIn(restAt(honey.enter), restAt(honey.leave), pixel / scale);
@@ -174,10 +176,10 @@ vec3 honeySeen(vec3 light, vec3 view, float reach, int core, vec2 skins, float f
   // The edge by which the hand aims shows on whatever is behind it: a bright hair just inside of it and a dark one outside.
   float hair = line / uHair, sure = 1.0 - 0.75 * hollow;
   light *= 1.0 - 0.58 * sure * exp(-pow(hair - 0.75, 2.0) * 2.6);
-  light += amber * uLamp * 0.46 * sure * exp(-pow(hair + 0.75, 2.0) * 2.6);
+  light += amber * uLamp * 0.60 * sure * exp(-pow(hair + 0.75, 2.0) * 2.6);
   // Honey burns behind skin that is nearly gone. From the side one sees that in its edge, and the gap stays dark, or it would
   // look like none.
-  vec3 burning = shineOf(skins.x) + 0.8 * shineOf(skins.y) * exp(-honeyDye * thick * step(honey.leave, far)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey));
+  vec3 burning = shineOf(skins.x, grips.x) + 0.8 * shineOf(skins.y, grips.y) * exp(-honeyDye * thick * step(honey.leave, far)) + mix(0.30, 2.4, cover) * shineOf(gapAt(core, honey), uGrip);
   // A wound is molten for a moment.
   vec3 wound = goldOf(honeyDye, 0.1) * 1.15 * smoothstep(0.65, 1.0, uMolten) * exp(-1.6 * skins.x);
   return light + mix(burning * uShine, wound, hollow);
@@ -249,7 +251,7 @@ void main() {
 #endif
       lookAlong(core, point, view, chord, frontRest.xyz, backRest.xyz);
       if (goesOn) restWay = toRest * view;
-      light = honeySeen(light, view, goesOn ? chord + 3.0 : chord, core, vec2(front.z, back.w < -NOTHING ? THICK : back.z), chord, haze, dye, cloud, pixel);
+      light = honeySeen(light, view, goesOn ? chord + 3.0 : chord, core, vec2(front.z, back.w < -NOTHING ? THICK : back.z), vec2(kind == 0 ? 1.0 : uGrip, KIND(codeOf(backRest.w)) == 0 ? 1.0 : uGrip), chord, haze, dye, cloud, pixel);
       // Where the cut has opened the pocket there is no jelly to mirror anything.
       if (isOpen && front.z <= 0.0) shine = 0.0;
     }
