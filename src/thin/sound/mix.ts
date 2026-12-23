@@ -17,7 +17,7 @@ export interface Levels {
   muted: boolean;
 }
 
-export type Part = "music" | "pulse" | "bow" | "count" | "chord" | "ring";
+export type Part = "music" | "pulse" | "bow" | "count" | "chord" | "ring" | "rim";
 
 export interface Output {
   play(name: Patch, time: number, level: number, speed: number, pan: number, rank: number, part?: Part): void;

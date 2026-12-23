@@ -99,3 +99,32 @@ it("keeps the first note and its danger when the shave itself starts the run", (
   expect(voices.some(v => v[0] === "heart")).toBe(true);
   expect(voices.some(v => v[0] === "rub")).toBe(true);
 });
+
+it("brings two glass edges together and saves the last semitone for the full ring", () => {
+  const { frame, voices } = rig();
+  const pot = { kind: "pot", pot: 40, gain: 0, at: burst.at, can: true, word: null, times: 2, skin: 1 } as const;
+  frame(0, start, pot);
+  frame(1, { ...pot, ring: 0.16 });
+  frame(2, { ...pot, ring: 0.54 });
+  frame(3, { ...pot, ring: 0.91 });
+  frame(4, { ...pot, ring: 0.93 });
+  frame(5, { ...pot, ring: 1 }, keep(1500, true));
+  const rim = voices.filter(v => v[0] === "rim");
+  expect(rim.map(v => Math.floor(v[1]))).toEqual([1, 2, 2, 3, 3, 5]);
+  expect(rim[1][3]).toBeGreaterThan(rim[0][3]);
+  expect(rim[3][3]).toBeCloseTo(pitch(11));
+  expect(rim[4][1] - rim[3][1]).toBeLessThan(rim[2][1] - rim[1][1]);
+  expect(rim[5][3]).toBeCloseTo(pitch(12));
+  expect(rim[5][4]).toBe(0);
+});
+
+it("leaves the ring open on a manual keep and starts low on the next jelly", () => {
+  const { frame, voices } = rig();
+  const pot = { kind: "pot", pot: 30, gain: 10, at: burst.at, can: true, word: null, times: 2, skin: 1 } as const;
+  frame(0, start, { ...pot, ring: 0.98 });
+  frame(1, keep(80));
+  frame(2, { ...pot, ring: 0.22 });
+  const rim = voices.filter(v => v[0] === "rim");
+  expect(rim.every(v => v[3] < pitch(12))).toBe(true);
+  expect(rim.at(-1)![3]).toBeLessThan(1);
+});

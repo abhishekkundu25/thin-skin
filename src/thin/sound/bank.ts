@@ -93,6 +93,17 @@ function rub(t: Tape) {
   addNoise(t, 0, 2.6, { freq: s => 1650 + 560 * Math.sin(7 * s), gain: s => 0.025 * env(s), resonance: 5 });
 }
 
+// A fingertip slips up to the pitch of the rim, then leaves it vibrating.
+function rim(t: Tape) {
+  for (let i = 0; i < t.samples.length; i++) {
+    const s = i / rate;
+    const p = tau * 2 * D * (s + 0.0028 * Math.exp(-s / 0.032));
+    const env = (1 - Math.exp(-s / 0.024)) * Math.exp(-s / 0.225);
+    t.samples[i] = env * (Math.sin(p) + 0.23 * Math.sin(2 * p) + 0.14 * Math.sin(3.16 * p) * Math.exp(-s / 0.05));
+  }
+  hiss(t, 0, 870, 2650, 0.018, 0.032, 0.039, 4);
+}
+
 function felt(t: Tape) {
   mode(t, D, 1, 0.006, 0.59);
   mode(t, D + 0.76, 0.43, 0.012, 0.64);
@@ -164,7 +175,7 @@ export function makeBank(seed: number) {
       mode(t, 163, 0.47, 0.008, 0.042);
       hiss(t, 0, 407, 94, 0.012, 0.04, 0.1, 1.4);
     }),
-    felt: patch(3.1, 1, felt), string: patch(4.6, 1, string), rub: patch(2.6, 3, rub),
+    rim: patch(1.2, 1, rim), felt: patch(3.1, 1, felt), string: patch(4.6, 1, string), rub: patch(2.6, 3, rub),
   };
 }
 

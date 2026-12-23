@@ -4,6 +4,7 @@ import { note, pitch, Song, thinness } from "./song";
 
 type EventOf<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 const breath = 0.446;
+const rimNotes = [-5, -3, 0, 2, 7, 9, 11, 12];
 const pan = ({ x }: Spot) => 0.76 * Math.tanh(x / 1.5);
 const pace = (speed: number) => Math.sqrt(unit(speed / 35));
 const liquid = (id: LiquidId | null) => id === "cherry" ? 1.15 : id === "raspberry" ? 1.29 : 1;
@@ -15,6 +16,7 @@ export class Score {
   private lastDrop = -Infinity;
   private lastRecord = -Infinity;
   private crowd = 0;
+  private rim = 0;
   private over = false;
 
   constructor(private readonly out: Output, seed: number) {
@@ -40,6 +42,8 @@ export class Score {
             this.song.quiet = false;
           } else {
             this.over = false;
+            this.rim = 0;
+            this.out.cancel("rim", now);
             this.lastCut = this.lastRecord = this.lastDrop = -Infinity;
             this.song.reset(now, e.phase === "ready", Math.max(0, this.burst + breath - now));
             this.out.cancel("count", now);
@@ -63,6 +67,7 @@ export class Score {
           if (!this.over) this.shave(e, now);
           break;
         case "pot":
+          if (e.ring) this.climb(e.ring, now);
           if (e.gain > 0) this.count(e, now);
           break;
         case "kept":
@@ -108,6 +113,24 @@ export class Score {
     this.out.duck(now);
   }
 
+  private climb(progress: number, now: number) {
+    const step = Math.floor(unit(progress) * rimNotes.length);
+    if (step <= this.rim) return;
+    this.rim = step;
+    this.out.cancel("rim", now);
+    const speed = pitch(rimNotes[step - 1]);
+    if (step === rimNotes.length) {
+      this.out.play("rim", now + 0.08, 0.2, speed, 0, 4);
+      return;
+    }
+    // Two sides of the same ring. The gap in time and pitch narrows until they meet.
+    const gap = 1 - progress;
+    this.out.play("rim", now + 0.18, 0.09 + 0.06 * progress, speed, -0.49, 3, "rim");
+    if (progress >= 0.5) {
+      this.out.play("rim", now + 0.18 + gap * 0.31, 0.118, speed * (1 - gap * 0.031), 0.49, 3, "rim");
+    }
+  }
+
   private count(e: EventOf<"pot">, now: number) {
     this.out.cancel("count", now);
     const count = Math.min(4, Math.max(1, Math.ceil(Math.log10(e.gain + 1))));
@@ -119,6 +142,9 @@ export class Score {
 
   private keep(e: EventOf<"kept">, now: number) {
     const size = e.peeled ? 1 : unit(Math.log2(1 + e.gain / 40) / 6);
+    if (e.peeled) this.climb(1, now);
+    this.rim = 0;
+    this.out.cancel("rim", now);
     this.song.release(now, e.peeled ? 1.14 : 0.79);
     this.out.cancel("count", now);
     this.out.cancel("ring", now);

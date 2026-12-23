@@ -31,12 +31,12 @@ const solo = {
   count: pot(1253, 0.5),
 } satisfies Record<string, GameEvent>;
 
-export const takes = [...Object.keys(solo), "button", "denied", "blade", "phrase", "stakes", "music", "run"];
+export const takes = [...Object.keys(solo), "button", "denied", "blade", "phrase", "ring", "peel", "stakes", "music", "run"];
 export const skins = [20, 10, 5, 2.5, 1.25, 0.625, 0.3125, 0.2];
 
 export function script(name: string) {
   const seconds = name === "run" || name === "music" ? 60 : name === "stakes" ? 24
-    : name === "phrase" ? 11 : name === "stress" ? 10 : 4;
+    : ["phrase", "ring", "peel"].includes(name) ? 11 : name === "stress" ? 10 : 4;
   const frames = Array.from({ length: seconds * 60 }, (): GameEvent[] => []);
   const add = (t: number, ...events: GameEvent[]) => frames[Math.round(t * 60)].push(...events);
   function blade(t: number, speed: number) {
@@ -47,7 +47,16 @@ export function script(name: string) {
   if (Object.hasOwn(solo, name)) add(0.2, solo[name as keyof typeof solo]);
   else if (name === "blade") blade(0.3, 32);
   else if (name === "phrase") skins.forEach((mm, i) => add(0.25 + 1.2 * i, shave(mm)));
-  else if (name === "stakes") {
+  else if (name === "ring" || name === "peel") {
+    const play = name === "peel";
+    if (play) add(0, start, hung);
+    for (let i = 1; i <= 8; i++) {
+      const ring = i / 8, mm = 6 * 2 ** (-4 * ring);
+      if (play) add(i, shave(mm), { kind: "dare", level: ring });
+      add(i, { ...pot(play ? 30 * i : 0, mm, i + 1), ring, can: true });
+    }
+    if (play) add(8, keep(1620, true));
+  } else if (name === "stakes") {
     add(0, start);
     skins.forEach((mm, i) => add(3 * i, shave(mm), { kind: "dare", level: i / 7 }));
   } else if (name === "run" || name === "music") {
