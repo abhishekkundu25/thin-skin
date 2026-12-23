@@ -89,3 +89,13 @@ it("renders the scripted minute with two landings and one fatal cut", () => {
   expect(voices.filter(v => v[0] === "land")).toHaveLength(2);
   expect(voices.filter(v => v[0] === "snap")).toHaveLength(1);
 });
+
+it("keeps the first note and its danger when the shave itself starts the run", () => {
+  const { frame, voices, out } = rig();
+  frame(0, { ...start, phase: "ready" });
+  out.cancel.mockClear();
+  frame(1, shave(0.3), start, { kind: "dare", level: 0.1 });
+  expect(out.cancel).not.toHaveBeenCalledWith("ring", 1);
+  expect(voices.some(v => v[0] === "heart")).toBe(true);
+  expect(voices.some(v => v[0] === "rub")).toBe(true);
+});

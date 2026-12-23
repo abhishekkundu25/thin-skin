@@ -25,7 +25,7 @@ export class Song {
   private bow = 0;
   private side = 1;
   private line = lines[0];
-  private quiet = true;
+  quiet = true;
   private readonly r: () => number;
 
   constructor(private readonly out: Output, seed: number) {

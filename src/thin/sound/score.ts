@@ -35,6 +35,9 @@ export class Score {
         case "run":
           if (e.phase === "over") {
             if (!this.over) this.break(now, 0, 1, 0);
+          } else if (e.phase === "start" && !this.over) {
+            // The rules announce the start just after the first shave.
+            this.song.quiet = false;
           } else {
             this.over = false;
             this.lastCut = this.lastRecord = this.lastDrop = -Infinity;

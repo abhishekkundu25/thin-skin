@@ -51,7 +51,7 @@ export function script(name: string) {
     add(0, start);
     skins.forEach((mm, i) => add(3 * i, shave(mm), { kind: "dare", level: i / 7 }));
   } else if (name === "run" || name === "music") {
-    add(0, start);
+    add(0, { ...start, phase: "ready" });
     for (let j = 0; j < 3; j++) {
       const begin = [0, 17, 37][j];
       const cuts = [[12, 6, 4, 1.9, 1.1], [10, 7, 3.9, 1.6, 0.87, 0.44], [11, 5, 3, 1.6, 0.66, 0.3, 0.21]][j];
@@ -62,7 +62,7 @@ export function script(name: string) {
         const speed = [19, 9, 31, 11, 22, 6, 27][i];
         blade(t, speed);
         add(t, { ...shave(mm, speed, 0.19 / (i + 1)), id: j + 1, at: { x: i % 2 ? -0.57 : 0.49, y: 0.16 } },
-          pot(Math.round(30 * (i + 1) / mm), mm, i + 2), { kind: "dare", level: (i + 1) / (cuts.length + 1) });
+          ...(!i && !j ? [start] : []), pot(Math.round(30 * (i + 1) / mm), mm, i + 2), { kind: "dare", level: (i + 1) / (cuts.length + 1) });
         add(t + 0.62, solo.splash);
       });
     }

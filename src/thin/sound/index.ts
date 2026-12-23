@@ -38,7 +38,7 @@ export function createSound(seed = Math.floor(Math.random() * 2 ** 32)): Sound {
     }
     if (paused || !ctx || !mixer || !score || background || ctx.state !== "running") {
       for (const e of batch) {
-        if (e.kind === "run") pending.clear();
+        if (e.kind === "run" && e.phase !== "start") pending.clear();
         if (ctx && !mixer && !paused && !background && (e.kind === "hung" || e.kind === "shave")) {
           // The first jelly can arrive while addModule is still in flight.
           pending.set("opening", e);
