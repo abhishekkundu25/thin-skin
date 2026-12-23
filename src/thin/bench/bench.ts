@@ -12,12 +12,16 @@ import { MM, PEELED, type Bench, type Command, type GameEvent, type Order, type 
 import { Blade, type Line, type Seen } from "./blade";
 import * as feel from "./feel";
 import { clearanceOf, honeyOf, Lodging, nearestOf, type Honey, type Vec } from "./honey";
+import { interiorOf, type Interior } from "./interior";
 import { shapeOf } from "./moulds";
 import { nearness, Outline } from "./outline";
 import { Thread } from "./thread";
 
 /** What the bench shows itself on. */
-export type Scene = Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids">;
+export type Scene = Pick<Stage, "addBody" | "updateBody" | "removeBody" | "setLiquids"> & {
+  /** Where the inside of the jelly that hangs there is at rest now, by which its honey can be drawn just where a cut would meet it. */
+  setInterior?(id: number, interior: Interior): void;
+};
 
 /** How finely loose honey is divided: a pocket is about so many particles. When its thread is too slow for that, there are fewer. */
 const FINE = 2200, COARSE = 900, MOST = { fine: 3000, coarse: 1200 } as const;
@@ -100,6 +104,7 @@ export class JellyBench implements Bench {
   /** Whether this stroke has cut something. */
   private hasCut = false;
   private look_: Seen | null = null;
+  private interior: Interior | undefined;
   private readonly stiffness: Stiffness = { shear: 0, bulk: 0, viscosity: 0, slow: 0 };
 
   constructor(private readonly scene: Scene, liquids = new RemoteLiquids(LIQUIDS.map(({ id }) => id))) {
@@ -273,6 +278,7 @@ export class JellyBench implements Bench {
       if (this.isGone(piece)) this.lose(piece);
       else this.draw(piece);
     }
+    if (jelly) this.tellInterior(jelly);
     if (jelly && !jelly.isReady && jelly.age >= feel.COME.ready) this.welcome(jelly);
     liquids.step(dt, bodiesOf(pieces.values()), fall);
     liquids.flush(pieces.values());
@@ -280,6 +286,10 @@ export class JellyBench implements Bench {
     // Then it stays so. A change to and fro would show.
     this.lateness = Math.max(0, this.lateness + dt * Math.sign(liquids.lag / dt - LATE));
     if (this.lateness > PATIENCE) this.coarse = true;
+  }
+
+  private tellInterior({ honey, lodging, piece: { state }, pose }: Jelly): void {
+    if (this.scene.setInterior) this.scene.setInterior(state.id, (this.interior = interiorOf(honey, lodging, state, pose, this.interior)));
   }
 
   /** Finds the surface of a piece again, smaller while it fades or has just come. */
