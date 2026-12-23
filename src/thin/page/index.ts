@@ -17,6 +17,8 @@ import "./page.css";
 
 /** Change it here, in index.html and in public/manifest.webmanifest. How thick the skin of each word is says what it says. */
 const NAME = [["thin", 0.8, 8], ["skin", 13, 8]] as const;
+/** Seconds in which the points of a run are counted. A new best takes longer: first up to the old one, and then on from there. */
+const COUNTS = { usual: 0.7, old: 0.54, on: 1.06 } as const;
 /** Seconds after which it is shown how to begin: on the title or where there is something to say, and after a run, where one knows. */
 const HINTS = { title: 1, again: 3 } as const;
 
@@ -28,6 +30,8 @@ export interface PageHooks {
   onResume(): void;
   onSettings(settings: Settings): void;
   onPress(): void;
+  /** The points of a run go past the best of all before it. */
+  onBest(): void;
   /** Where one can swipe off a slice of what hangs there now, from one place of the bench to another. */
   swipe(): readonly [Spot, Spot];
 }
@@ -106,6 +110,8 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
   });
 
   let showing: Showing = "title", waits = Infinity;
+  /** The points of a new best, until they are counted past the old one. */
+  let best: number | null = null;
   const isWaiting = () => showing === "title" || showing === "ready";
 
   /** The light goes where the jelly is now. While it is out of sight it can go somewhere else. */
@@ -145,6 +151,12 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     frame(real) {
       hud.frame(real);
       total.frame(real);
+      if (best !== null && !total.isRolling) {
+        total.roll(best, COUNTS.on, true);
+        best = null;
+        if (!isCalm()) for (const [what, more] of [[total.root, 0.22], [judged, 0.3]] as const) play(what, spring((p) => ({ transform: `scale(${1 + more * (1 - p)})` }), 1.6), { duration: 800 });
+        hooks.onBest();
+      }
       if ((waits -= real) > 0) return;
       waits = Infinity;
       if (!isWaiting()) return;
@@ -185,7 +197,9 @@ export function createPage(root: HTMLElement, game: HTMLCanvasElement, settings:
     tell(tally, before) {
       const { goal: near, isReached, how } = help.end(tally, before, records.shapes);
       total.set(0);
-      total.roll(tally.score, 0.7);
+      best = before.score && tally.score > before.score ? tally.score : null;
+      if (best) total.roll(before.score, COUNTS.old, true);
+      else total.roll(tally.score, COUNTS.usual);
       // Nobody has to see a large 0. What to do about it is large then.
       end.classList.toggle("nothing", tally.score === 0);
       judged.textContent = near;

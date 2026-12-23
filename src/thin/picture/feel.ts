@@ -24,6 +24,8 @@ export const RUN = 0.42, ROUND = 0.75;
 
 /** The lamp after a burst: how dark it gets, how long the flood of light is held first, how soon it is dark then, and light again for the next. */
 export const DARK = { lamp: 0.16, held: 0.30, falls: 3.2, comes: 9 } as const;
+/** When the end of a run tells of a new best: the lamp comes half way back, a flood of light goes over the room, and so many pieces of gold come down, so much larger than dust. */
+export const FEAST = { lamp: 0.6, flood: 0.42, gold: 150, size: 2.1 } as const;
 /** How strong the light is that floods the room, for a burst and for a peeled jelly, how soon it is gone, and how long honey that runs out still shines. */
 export const FLOOD = { power: 0.62, peeled: 0.30, fades: 2.1, molten: 0.9 } as const;
 /** How long the light stands still around a jelly that is peeled. */

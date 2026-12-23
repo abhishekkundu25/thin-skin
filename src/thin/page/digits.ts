@@ -25,9 +25,10 @@ export class Digits {
   private readonly stands: number[] = [];
   private length = 0;
   private shown = 0;
-  /** Where the value goes to, and how much of the way it makes in a second. */
+  /** Where the value goes to, how much of the way it makes in a second, and whether it goes just as fast all the way. */
   private goal = 0;
   private pace = 0;
+  private isSteady = false;
 
   constructor(parent: Element, name: string, look: Look, private readonly align: "left" | "centre") {
     this.root = add(parent, `digits ${name}`);
@@ -49,21 +50,25 @@ export class Digits {
     this.paint(value);
   }
 
-  /** Rolls there within so many seconds. */
-  roll(value: number, seconds: number): void {
+  /** Rolls there within so many seconds, or in just that time. */
+  roll(value: number, seconds: number, isSteady = false): void {
     this.goal = value;
+    this.isSteady = isSteady;
     this.pace = Math.abs(value - this.shown) / Math.max(1e-3, seconds);
   }
 
   get value(): number {
     return this.goal;
   }
+  get isRolling(): boolean {
+    return this.shown !== this.goal;
+  }
 
   frame(dt: number): void {
     const left = this.goal - this.shown;
     if (left === 0) return;
     // Fast at first and slower at the end, so that one can read where it stops.
-    const step = Math.max(this.pace * dt, Math.abs(left) * (1 - Math.exp(-9 * dt)));
+    const step = this.isSteady ? this.pace * dt : Math.max(this.pace * dt, Math.abs(left) * (1 - Math.exp(-9 * dt)));
     this.shown = Math.abs(left) <= step || Math.abs(left) < 0.02 ? this.goal : this.shown + Math.sign(left) * step;
     this.paint(this.shown);
   }

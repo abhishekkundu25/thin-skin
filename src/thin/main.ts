@@ -51,6 +51,7 @@ const page = createPage(document.querySelector<HTMLElement>("#ui")!, canvas, set
   onPause: () => halt(true),
   onResume: () => halt(false),
   onPress: () => sound.button(),
+  onBest: () => picture.celebrate(),
   swipe,
   onSettings(changed) {
     writeSettings(keep, changed);

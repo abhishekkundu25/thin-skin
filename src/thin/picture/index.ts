@@ -33,6 +33,8 @@ export interface Picture extends Listener {
   grip: number;
   /** The way of the finger, at once. Call it before the picture is drawn, and it is in that picture. */
   readonly stroke: (phase: "start" | "move" | "end", at: Spot) => void;
+  /** After a run, when its points pass the best of all before: gold dust in the dark, and half of the light. */
+  celebrate(): void;
 }
 
 /** What the picture asks the bench. */
@@ -90,7 +92,7 @@ class Show implements Picture {
   }
 
   private tell(event: GameEvent): void {
-    const { mood, overlay } = this.stage;
+    const { mood } = this.stage;
     switch (event.kind) {
       case "run":
         if (event.phase !== "over") this.light();
@@ -124,13 +126,24 @@ class Show implements Picture {
         this.dare = event.level;
         return;
       case "record":
-        this.swell = Math.max(this.swell, feel.SWELL.record);
-        // Gold dust comes down.
-        for (let i = 0; i < 46; i++) {
-          const { x, y } = this.stage.half;
-          overlay.add({ kind: Light.Glint, x: 1.9 * (Math.random() - 0.5) * x, y: y * (0.55 + 0.6 * Math.random()), dx: 0.6 * (Math.random() - 0.5), dy: -0.4 - Math.random(), size: 0.018 + 0.022 * Math.random(), life: 1.3 + 1.5 * Math.random(), color: GOLD, power: 0.9, wait: 0.5 * Math.random(), fall: 0.7 });
-        }
-        return;
+        return this.dust(46);
+    }
+  }
+
+  celebrate(): void {
+    const { mood: { flood }, half } = this.stage, { lamp, flood: much, gold, size } = feel.FEAST;
+    this.lamp = lamp;
+    flood.at.set(0, 0.6 * half.y);
+    flood.color.setRGB(...FLOODS.honey!).multiplyScalar(much);
+    this.dust(gold, size);
+  }
+
+  /** Gold dust comes down. */
+  private dust(many: number, large = 1): void {
+    this.swell = Math.max(this.swell, feel.SWELL.record);
+    for (let i = 0; i < many; i++) {
+      const { x, y } = this.stage.half;
+      this.stage.overlay.add({ kind: Light.Glint, x: 1.9 * (Math.random() - 0.5) * x, y: y * (0.55 + 0.6 * Math.random()), dx: 0.6 * (Math.random() - 0.5), dy: large * (-0.4 - Math.random()), size: large * (0.018 + 0.022 * Math.random()), life: 1.3 + 1.5 * Math.random(), color: i % 4 ? GOLD : PALE, power: 0.9, wait: 0.5 * Math.random(), fall: 0.7 * large });
     }
   }
 
