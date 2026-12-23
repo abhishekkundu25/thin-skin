@@ -187,25 +187,58 @@ export function clearanceOf(honey: Honey, lodging: Lodging, { position }: Pick<B
   return { low, lowAt, high, highAt, all };
 }
 
-/**
- * How far some places of the jelly are from the honey at the least, where that is on the honey, and which of them it is. They
- * are packed xyz, where they are now and where they are at rest.
- */
-export function nearestOf({ points, normals, mould }: Honey, lodging: Lodging, { position }: Pick<BodyState, "position">, now: readonly number[], rest: readonly number[]): { readonly far: number; readonly at: Vec; readonly from: Vec } {
+/** A face of the jelly as triangles, packed xyz for each corner, where they are now and where they are at rest. */
+export interface Facet {
+  readonly now: readonly number[];
+  readonly rest: readonly number[];
+}
+
+/** How far a face is from the honey at the least, where that is on the honey, and where on the face. */
+export function gapOf({ points, normals, mould }: Honey, lodging: Lodging, { position }: Pick<BodyState, "position">, { now, rest }: Facet): { readonly far: number; readonly at: Vec; readonly from: Vec } {
   let from = 0, first = 0, least = Infinity;
-  for (let i = 0; i < rest.length; i += 3) {
+  for (let i = 0; i < rest.length; i += 9) {
     const x = rest[i]!, y = rest[i + 1]!, z = rest[i + 2]!;
     let near = 0, square = Infinity;
     for (let v = 0; v < points.length; v += 3) {
       const dx = points[v]! - x, dy = points[v + 1]! - y, dz = points[v + 2]! - z, far = dx * dx + dy * dy + dz * dz;
       if (far < square) (square = far), (near = v);
     }
-    // The honey is nearly flat from there to the next point.
-    const far = (x - points[near]!) * normals[near]! + (y - points[near + 1]!) * normals[near + 1]! + (z - points[near + 2]!) * normals[near + 2]!;
+    // The honey is nearly flat from there to the next point, but at its rim that can be the last one.
+    const up = (x - points[near]!) * normals[near]! + (y - points[near + 1]!) * normals[near + 1]! + (z - points[near + 2]!) * normals[near + 2]!;
+    const far = Math.hypot(up, Math.max(0, Math.sqrt(Math.max(0, square - up * up)) - 0.6 * SPACING));
     if (far < least) (least = far), (from = i), (first = near);
   }
-  const here: Vec = [0, 0, 0], [x, y, z] = [now[from]!, now[from + 1]!, now[from + 2]!];
-  const away = (p: Vec): number => (lodging.place(position, ...p, here) ? Math.hypot(here[0] - x, here[1] - y, here[2] - z) : NaN);
-  const far = away(slide(coreField(CORES[mould]), [points[first]!, points[first + 1]!, points[first + 2]!], SPACING, 7, away));
-  return { far, at: here, from: [x, y, z] };
+  const field = coreField(CORES[mould]), here: Vec = [0, 0, 0];
+  let place: Vec = [now[from]!, now[from + 1]!, now[from + 2]!], on: Vec = [points[first]!, points[first + 1]!, points[first + 2]!], best = { far: Infinity, at: here, from: place };
+  // From the face to the honey and back, until both stay where they are.
+  for (let round = 0; round < 12; round++) {
+    const [x, y, z] = place, away = (p: Vec): number => (lodging.place(position, ...p, here) ? Math.hypot(here[0] - x, here[1] - y, here[2] - z) : NaN);
+    on = slide(field, on, round ? 0.4 * SPACING : SPACING, 7, away);
+    const far = away(on);
+    if (!(far < best.far - 1e-6)) break;
+    best = { far, at: [...here], from: place };
+    place = nearestOn(now, best.at);
+  }
+  return best;
+}
+
+/** The place on some triangles that is nearest to a point. */
+function nearestOn(corners: readonly number[], [x, y, z]: Vec): Vec {
+  let best: Vec = [NaN, NaN, NaN], least = Infinity;
+  const offer = (px: number, py: number, pz: number): void => {
+    const far = (px - x) ** 2 + (py - y) ** 2 + (pz - z) ** 2;
+    if (far < least) (least = far), (best = [px, py, pz]);
+  };
+  for (let i = 0; i < corners.length; i += 9) {
+    const at = (k: number) => corners[i + k]!, ux = at(3) - at(0), uy = at(4) - at(1), uz = at(5) - at(2), vx = at(6) - at(0), vy = at(7) - at(1), vz = at(8) - at(2), wx = x - at(0), wy = y - at(1), wz = z - at(2);
+    const uu = ux * ux + uy * uy + uz * uz, uv = ux * vx + uy * vy + uz * vz, vv = vx * vx + vy * vy + vz * vz, uw = ux * wx + uy * wy + uz * wz, vw = vx * wx + vy * wy + vz * wz, all = uu * vv - uv * uv;
+    const s = (vv * uw - uv * vw) / all, t = (uu * vw - uv * uw) / all;
+    if (s >= 0 && t >= 0 && s + t <= 1) offer(at(0) + s * ux + t * vx, at(1) + s * uy + t * vy, at(2) + s * uz + t * vz);
+    else for (let k = 0; k < 9; k += 3) {
+      const l = (k + 3) % 9, ex = at(l) - at(k), ey = at(l + 1) - at(k + 1), ez = at(l + 2) - at(k + 2);
+      const r = Math.min(1, Math.max(0, ((x - at(k)) * ex + (y - at(k + 1)) * ey + (z - at(k + 2)) * ez) / (ex * ex + ey * ey + ez * ez || 1)));
+      offer(at(k) + r * ex, at(k + 1) + r * ey, at(k + 2) + r * ez);
+    }
+  }
+  return best;
 }

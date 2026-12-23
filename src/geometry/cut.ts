@@ -7,6 +7,8 @@ const INPUT_SIZE = 240;
 const PIECE_SIZE = 72;
 /** All that there are. */
 const TRIES = 5;
+/** What is nearer to the plane than this part of an edge counts as lying in it, and is not cut again. */
+const NEAR = 0.1, NEAR_EXACT = 0.012;
 
 /** The cosine and sine of 256 directions. */
 const DIRECTIONS = Float64Array.from({ length: 512 }, (_, i) => {
@@ -16,7 +18,8 @@ const DIRECTIONS = Float64Array.from({ length: 512 }, (_, i) => {
 
 /**
  * Cuts the body along the plane, as it is deformed now. Returns null when there is nothing to cut off. Where no clean face
- * can be made, it moves the plane a little, by up to 1.2 edges of a triangle, unless it has to be `exact`. Then it returns null.
+ * can be made, it moves the plane a little, by up to 1.2 edges of a triangle, unless it has to be `exact`. Then it returns null,
+ * and it also cuts thin slivers off a face that was cut before.
  * The work is done in native/src/cut.
  */
 export function cutBody(state: BodyState, plane: CutPlane, exact = false): CutResult | null {
@@ -29,7 +32,7 @@ export function cutBody(state: BodyState, plane: CutPlane, exact = false): CutRe
   ].map((list) => put(kernel, list));
   const directions = put(kernel, DIRECTIONS);
   const input = kernel.take_arena(INPUT_SIZE);
-  const numbers = [lattice.cellSize, lattice.cellSize ** 3, spacingOf(state.shape), ...fractureOf(plane)];
+  const numbers = [lattice.cellSize, lattice.cellSize ** 3, spacingOf(state.shape), exact ? NEAR_EXACT : NEAR, ...fractureOf(plane)];
   new Float64Array(kernel.memory.buffer, input, numbers.length).set(numbers);
   const words = [
     directions, plane.seed,

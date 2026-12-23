@@ -27,6 +27,12 @@ static mut SPACING: f64 = 0.0;
 fn spacing() -> f64 {
     unsafe { SPACING }
 }
+/// A stretch of surface that is nearer to the plane than this, in edges, counts as lying in it.
+static mut NEAR: f64 = 0.0;
+#[inline(always)]
+fn near_plane() -> f64 {
+    unsafe { NEAR * SPACING }
+}
 /// Cells with less jelly than this are dropped unless a surface vertex needs them. Also in src/geometry/lattice.ts.
 const MIN_FILL: f64 = 1e-4;
 /// Pieces smaller or thinner than this stay part of their neighbour across the cut.
@@ -44,6 +50,8 @@ pub struct Input {
     cube: f64,
     /// Typical edge length of surface triangles.
     spacing: f64,
+    /// See `NEAR`.
+    near: f64,
     fracture: Fracture,
     vertex_count: u32,
     triangle_count: u32,
@@ -85,7 +93,10 @@ pub unsafe extern "C" fn cut_body(input: &Input) -> *const Output {
     fn list<'a, T>(from: *const T, count: u32) -> &'a [T] {
         unsafe { core::slice::from_raw_parts(from, count as usize) }
     }
-    unsafe { SPACING = input.spacing };
+    unsafe {
+        SPACING = input.spacing;
+        NEAR = input.near;
+    }
     let mesh = Mesh {
         rest: list(input.rest, input.vertex_count),
         normal: list(input.normal, input.vertex_count),

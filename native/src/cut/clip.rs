@@ -1,6 +1,6 @@
 //! Finds where the fracture crosses the surface, and inserts that line into the mesh as a chain of edges.
 
-use super::spacing;
+use super::{near_plane, spacing};
 use super::fracture::Fracture;
 use super::points::{Place, Points, Sets, Source};
 use crate::lane::{max, min, sqrt};
@@ -8,10 +8,6 @@ use crate::number::{Vector, cross, distance, dot, minus, wide};
 use alloc::vec;
 use alloc::vec::Vec;
 
-#[inline(always)]
-fn near_plane() -> f64 {
-    0.1 * spacing()
-}
 const SMALLEST_PATCH: u32 = 6;
 #[inline(always)]
 fn merge_along() -> f64 {

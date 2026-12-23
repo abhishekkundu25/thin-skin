@@ -84,8 +84,13 @@ function fromPlane(places: Float64Array, a: Spot, b: Spot): Float64Array {
  */
 function fromFace(bench: JellyBench, places: Float64Array, distances: Float64Array, a: Spot, b: Spot): number {
   const { state: { shape: { surface: { indices, kind } } }, surface: { position } } = [...bench.pieces.values()].find(({ state }) => state.fall === 0)!;
-  const off = fromPlane(Float64Array.from(position), a, b), corners: number[][] = [];
-  for (let i = 0; i < indices.length; i += 3) if ([0, 1, 2].every((k) => kind[indices[i + k]!] === SurfaceKind.Cut && Math.abs(off[indices[i + k]!]!) < 0.006)) corners.push([0, 1, 2].flatMap((k) => [...position.subarray(3 * indices[i + k]!, 3 * indices[i + k]! + 3)]));
+  // The cutter may have moved the plane by hundredths of a millimetre, and an older face can lie as near to it.
+  const off = fromPlane(Float64Array.from(position), a, b), lying = (at: number) => {
+    const corners: number[][] = [];
+    for (let i = 0; i < indices.length; i += 3) if ([0, 1, 2].every((k) => kind[indices[i + k]!] === SurfaceKind.Cut && Math.abs(off[indices[i + k]!]! - at) < 2e-4)) corners.push([0, 1, 2].flatMap((k) => [...position.subarray(3 * indices[i + k]!, 3 * indices[i + k]! + 3)]));
+    return corners;
+  };
+  const corners = [0, 0.002, -0.002, 0.005, -0.005, 0.01, -0.01, 0.02, -0.02].map(lying).sort((one, other) => other.length - one.length)[0]!;
   let least = Infinity;
   for (const v of Array.from(distances.keys()).sort((v, w) => Math.abs(distances[v]!) - Math.abs(distances[w]!)))  {
     if (Math.abs(distances[v]!) >= least) break;
@@ -197,11 +202,8 @@ describe("the skin", () => {
     expect(shaves).toBeGreaterThan(60);
     expect(bursts).toBeGreaterThan(10);
     // The nearest place mostly lies between the points here, which then find a little more skin than there is.
-    off.sort((a, b) => a - b);
-    expect(off[0]).toBeGreaterThan(-0.06);
-    expect(off[Math.floor(0.97 * off.length)]).toBeLessThan(0.01);
-    // Where only the edge of a new face is near to the honey, it is no more exact than the mesh. There was no more skin before.
-    expect(off.at(-1)).toBeLessThan(0.5);
+    expect(Math.min(...off)).toBeGreaterThan(-0.06);
+    expect(Math.max(...off)).toBeLessThan(0.02);
   }, 30_000);
 
   test("is told for all sides, with what was there before and how much of the honey is bare", () => {
@@ -326,7 +328,55 @@ describe("a stroke", () => {
   });
 });
 
+describe("what a blade has not touched", () => {
+  test("does not burst when it cuts off an ear, although the line would go on into the honey", () => {
+    const bench = hanging({ mould: "bunny", turn: 0, id: 0 });
+    play(bench, 1.5);
+    const jelly = bodyOf(bench), { shape: { surface: { rest } } } = jelly, honey = carried(jelly, finely("bunny")), { position } = [...bench.pieces.values()][0]!.surface;
+    // The tip of the ear on the left, as one sees it, and the top of the honey.
+    let ear = 0, top = 0;
+    for (let i = 0; i < rest.length; i += 3) if (position[i]! < -0.3 && position[i + 1]! > position[ear + 1]!) ear = i;
+    for (let i = 0; i < honey.length; i += 3) if (honey[i + 1]! > honey[top + 1]!) top = i;
+    // From there straight at the middle of the honey, but the blade stops where the ear does.
+    const tip = { x: position[ear]!, y: position[ear + 1]! - 0.35 }, way = { x: honey[top]! + 0.2 - tip.x, y: honey[top + 1]! - 0.8 - tip.y }, long = Math.hypot(way.x, way.y), u = { x: way.x / long, y: way.y / long };
+    const events = swipe(bench, { x: tip.x - 1.2 * u.x, y: tip.y - 1.2 * u.y }, { x: tip.x + 0.55 * u.x, y: tip.y + 0.55 * u.y }, 6);
+    expect(kinds(events)).not.toContain("burst");
+    // The same line all the way does.
+    expect(kinds(swipe(bench, { x: tip.x - 1.2 * u.x, y: tip.y - 1.2 * u.y }, { x: tip.x + 5 * u.x, y: tip.y + 5 * u.y }, 8))).toContain("burst");
+  });
+});
+
+describe("the honey", () => {
+  test.each(FILLED)("in a %s hangs together, so that no cut goes between two parts of it", (mould) => {
+    const { indices, points } = polygonise(coreField(CORES[mould]), [-1.2, -0.1, -1.2], [1.2, 1.7, 1.2], 0.04), next = Array.from({ length: points.length / 3 }, (_, i) => i);
+    const root = (i: number): number => (next[i] === i ? i : (next[i] = root(next[i]!)));
+    for (let i = 0; i < indices.length; i += 3) (next[root(indices[i]!)] = root(indices[i + 1]!)), (next[root(indices[i + 1]!)] = root(indices[i + 2]!));
+    expect(new Set(next.map((_, i) => root(i))).size).toBe(1);
+  });
+});
+
 describe("a burst", () => {
+  test("comes from the slightest touch, and never without one", () => {
+    const random = randomOf(11);
+    let bursts = 0, shaves = 0;
+    for (let round = 0; round < 60; round++) {
+      const mould = FILLED[round % FILLED.length]!, bench = hanging({ mould, turn: 0.3 * random() }), angle = 6.3 * random(), x = Math.cos(angle), y = Math.sin(angle);
+      const places = carried(bodyOf(bench), finely(mould));
+      let far = -Infinity;
+      for (let i = 0; i < places.length; i += 3) far = Math.max(far, ((x * places[i]! + y * places[i + 1]!) * EYE) / (EYE - places[i + 2]!));
+      // Within six hundredths of a millimetre.
+      const off = 0.012 * (random() - 0.5), [event] = swipe(bench, ...across(bench, angle, far + off), 1, 1e-6).filter(({ kind }) => kind !== "stroke" && kind !== "blade");
+      expect(event!.kind, `${mould} ${off}`).toMatch(/shave|burst/);
+      if (off < -0.0005) expect(event!.kind, `${mould} ${off}`).toBe("burst");
+      // The points lie a little inside, at a sharp rim by up to two hundredths of a millimetre.
+      if (off > 0.003) expect(event!.kind, `${mould} ${off}`).toBe("shave");
+      if (event!.kind === "burst") bursts++;
+      else shaves++;
+    }
+    expect(bursts).toBeGreaterThan(15);
+    expect(shaves).toBeGreaterThan(15);
+  });
+
   test("lets the honey run out, and nothing hangs there any more", () => {
     const bench = hanging(), events = swipe(bench, ...across(bench, 1.2, 0.5));
     expect(kinds(events).filter((kind) => kind !== "gush")).toEqual(["burst"]);

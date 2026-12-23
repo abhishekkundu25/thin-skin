@@ -15,7 +15,10 @@ const MELT = 0.1;
 
 const blob = (x: number, y: number, z: number, rx: number, ry: number, rz: number): Blob => ({ at: [x, y, z], radii: [rx, ry, rz] });
 
-/** The pocket of liquid in each mould, inside a wall that is thick enough to hold it. */
+/**
+ * The pocket of liquid in each mould, inside a wall that is thick enough to hold it. All of it hangs together, so that there is
+ * no way to cut between two parts of it without touching either.
+ */
 export const CORES: Record<MouldId, readonly Blob[]> = {
   pudding: [blob(0, 0.39, 0, 0.62, 0.22, 0.62), blob(0, 0.6, 0, 0.45, 0.26, 0.45)],
   cube: [blob(0, 0.7, 0, 0.55, 0.55, 0.55)],
@@ -24,8 +27,8 @@ export const CORES: Record<MouldId, readonly Blob[]> = {
   star: [blob(0, 0.48, 0, 0.46, 0.3, 0.46)],
   dome: [blob(0, 0.45, 0, 0.72, 0.28, 0.72), blob(0, 0.55, 0, 0.5, 0.31, 0.5)],
   bear: [blob(0, 0.47, -0.04, 0.42, 0.29, 0.34), blob(0, 0.97, 0, 0.32, 0.22, 0.26)],
-  bunny: [blob(0, 0.43, -0.1, 0.36, 0.26, 0.33), blob(0, 0.91, 0.04, 0.25, 0.18, 0.21)],
-  duck: [blob(-0.27, 0.41, -0.15, 0.36, 0.23, 0.34), blob(0.06, 0.42, 0.09, 0.36, 0.24, 0.34), blob(0.23, 1.04, 0.22, 0.22, 0.2, 0.22)],
+  bunny: [blob(0, 0.44, -0.09, 0.36, 0.29, 0.33), blob(0, 0.9, 0.03, 0.25, 0.21, 0.22)],
+  duck: [blob(-0.27, 0.41, -0.15, 0.36, 0.23, 0.34), blob(0.07, 0.435, 0.09, 0.355, 0.27, 0.335), blob(0.2, 0.98, 0.19, 0.22, 0.27, 0.22)],
   wedge: [blob(-0.05, 0.34, 0.13, 0.5, 0.18, 0.5)],
   wheel: [blob(0, 0.29, 0, 0.72, 0.15, 0.72)],
   // Nothing is in these.

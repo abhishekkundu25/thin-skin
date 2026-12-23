@@ -11,11 +11,12 @@ import { FLAVOURS, LIQUIDS, type Flavour } from "../../render/flavours";
 import { MM, PEELED, type Bench, type Command, type GameEvent, type Order, type Spot } from "../contract";
 import { Blade, type Line, type Seen } from "./blade";
 import * as feel from "./feel";
-import { clearanceOf, honeyOf, Lodging, nearestOf, type Honey, type Vec } from "./honey";
+import { clearanceOf, gapOf, honeyOf, Lodging, type Honey, type Vec } from "./honey";
 import { interiorOf, type Interior } from "./interior";
 import { shapeOf } from "./moulds";
 import { nearness, Outline } from "./outline";
 import type { Part, Piece } from "./piece";
+import { quiver, type Thin } from "./quiver";
 import { Thread } from "./thread";
 import { Wreck } from "./wreck";
 
@@ -54,6 +55,8 @@ interface Jelly {
   /** Metres of jelly over each point of the honey, and the least of them. */
   readonly skins: Float32Array;
   thinnest: number;
+  /** Where the cuts have left it thin. */
+  readonly thin: Thin[];
   /** Seconds since it was ordered. */
   age: number;
   isReady: boolean;
@@ -257,6 +260,7 @@ export class JellyBench implements Bench {
       this.come(jelly);
       thread.step(dt);
       thread.lead(flight, state, jelly.pose, dt);
+      quiver(flight, state, jelly.pose, jelly.thin, this.time, dt);
     }
     wreck?.step(dt, fall);
     for (const one of this.leaving) this.whisk(one, dt);
@@ -312,7 +316,7 @@ export class JellyBench implements Bench {
     if (!state) throw new RangeError("there is no room for a jelly");
     const piece: Piece = { state, surface: surfaceFor(shape), order, share: 1, sides: [], fades: Infinity };
     const skins = honey.walls.map((wall) => wall * size);
-    this.jelly = { order, thread, honey, piece, pose: poseOf(state), lodging: new Lodging(shape), skins, thinnest: Math.min(...skins), age: 0, isReady: false };
+    this.jelly = { order, thread, honey, piece, pose: poseOf(state), lodging: new Lodging(shape), skins, thinnest: Math.min(...skins), thin: [], age: 0, isReady: false };
     this.grade(honey, size);
     this.liquids.fill(state, mould, order.liquid);
     this.show(piece);
@@ -396,18 +400,34 @@ export class JellyBench implements Bench {
     const normal = a.clone().sub(eye).cross(new THREE.Vector3(to.x, to.y, 0).sub(eye)).normalize();
     const plane: CutPlane = { origin: [a.x, a.y, 0], normal: normal.toArray() as unknown as Vec3, roughness: 0, seed: 1 };
     const { low, lowAt, high, highAt, all } = clearanceOf(jelly.honey, jelly.lodging, jelly.piece.state, { normal: plane.normal as [number, number, number], far: normal.dot(a) });
-    if (low < 0 && high > 0) return this.burst(jelly, line, plane, { wide: high - low, ...(high < -low ? { deep: high, at: highAt } : { deep: -low, at: lowAt }) });
+    if (low < 0 && high > 0) {
+      const isAbove = high < -low;
+      // Only the line goes on into the honey, but the blade was never near it.
+      if (!this.wasThere(line, isAbove ? highAt : lowAt, isAbove ? all : all.map((d) => -d))) return;
+      return this.burst(jelly, line, plane, { wide: high - low, ...(isAbove ? { deep: high, at: highAt } : { deep: -low, at: lowAt }) });
+    }
     const { piece } = jelly, side = low >= 0 ? 1 : -1, wobble = this.flight.wobbleOf(piece.state), made = this.part(jelly, line, plane, side, Math.min(Math.abs(low), Math.abs(high)));
     if (!made) return;
     const { skin, at, before } = this.skinUnder(jelly, piece, made.plane, side, { far: Math.min(Math.abs(low), Math.abs(high)) + made.moved, at: side > 0 ? lowAt : highAt });
     for (let v = 0; v < all.length; v++) jelly.skins[v] = Math.min(jelly.skins[v]!, Math.abs(all[v]!) + made.moved);
     jelly.thinnest = Math.min(jelly.thinnest, skin);
+    jelly.thin.push({ at: toRest(jelly.pose, ...at), out: jelly.piece.sides.at(-1)!.normal, skin: skin * MM });
     const bare = jelly.honey.shares.reduce((sum, share, v) => sum + (jelly.skins[v]! * MM < PEELED ? share : 0), 0), { order: { id, liquid, flavour }, share } = jelly.piece;
     this.hasCut = true;
     this.events.push({
       kind: "shave", time: this.time, id, stroke: line.stroke, at: seen(...at), from, to, speed: line.speed, slice: piece.share - share, left: share,
       skin: skin * MM, before: before * MM, thinnest: jelly.thinnest * MM, bare, liquid, flavour, wobble: clamp(wobble / feel.WILD, 0, 1),
     });
+  }
+
+  /** Whether the blade itself, and not only the line that it stands for, was next to any honey that lies beyond the plane. `most` is where that is farthest beyond. */
+  private wasThere({ made: { from, to } }: Line, most: Vec, beyond: Float32Array): boolean {
+    const { x, y, honey } = this.look()!, long = Math.hypot(to.x - from.x, to.y - from.y) || 1, ux = (to.x - from.x) / long, uy = (to.y - from.y) / long;
+    const isNear = (spot: Spot): boolean => {
+      const at = (spot.x - from.x) * ux + (spot.y - from.y) * uy;
+      return at > -feel.NEAR && at < long + feel.NEAR;
+    };
+    return isNear(seen(...most)) || beyond.some((far, v) => far > 0 && isNear({ x: honey[2 * v]! + x, y: honey[2 * v + 1]! + y }));
   }
 
   /**
@@ -418,14 +438,14 @@ export class JellyBench implements Bench {
   private skinUnder({ honey, lodging, piece }: Jelly, old: Piece, { origin, normal }: CutPlane, side: 1 | -1, nearest: { readonly far: number; readonly at: Vec }): { skin: number; at: Vec; before: number } {
     const out = normal.map((n) => -side * n) as Vec, straight = thickness(old, nearest.at, out);
     if (straight > nearest.far - 1e-4) return { skin: nearest.far, at: nearest.at, before: Math.max(straight, nearest.far) };
-    const { state, surface: { position: p } } = piece, { rest, kind } = state.shape.surface, now: number[] = [], then: number[] = [];
-    for (let i = 0; i < p.length; i += 3) {
-      if (kind[i / 3] !== SurfaceKind.Cut || Math.abs((p[i]! - origin[0]) * normal[0] + (p[i + 1]! - origin[1]) * normal[1] + (p[i + 2]! - origin[2]) * normal[2]) > 1e-3) continue;
-      now.push(p[i]!, p[i + 1]!, p[i + 2]!);
-      then.push(rest[i]!, rest[i + 1]!, rest[i + 2]!);
+    const { state, surface: { position: p } } = piece, { rest, kind, indices } = state.shape.surface, now: number[] = [], then: number[] = [];
+    const isNew = kind.map((one, v) => +(one === SurfaceKind.Cut && Math.abs((p[3 * v]! - origin[0]) * normal[0] + (p[3 * v + 1]! - origin[1]) * normal[1] + (p[3 * v + 2]! - origin[2]) * normal[2]) < 1e-3));
+    for (let i = 0; i < indices.length; i += 3) {
+      const corners = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
+      if (corners.every((v) => isNew[v])) for (const v of corners) now.push(p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!), then.push(rest[3 * v]!, rest[3 * v + 1]!, rest[3 * v + 2]!);
     }
     if (now.length === 0) return { skin: nearest.far, at: nearest.at, before: nearest.far };
-    const { far, at, from } = nearestOf(honey, lodging, state, now, then);
+    const { far, at, from } = gapOf(honey, lodging, state, { now, rest: then });
     return { skin: far, at, before: Math.max(far, thickness(old, at, from.map((q, k) => (q - at[k]!) / far) as Vec)) };
   }
 
@@ -461,7 +481,7 @@ export class JellyBench implements Bench {
     jelly.lodging = lodgings[own]!;
     this.look_ = null;
     made.forEach((one, i) => i !== own && this.fling(one, line, plane, result.pieces[i]!.side));
-    this.shove(kept.state, plane, side);
+    this.shove(kept.state, line, plane, side);
     this.thin();
     return { plane, moved };
   }
@@ -480,12 +500,12 @@ export class JellyBench implements Bench {
   }
 
   /** The jelly feels the blade, most of all next to the cut. */
-  private shove(state: Flyer, { origin: [ox, oy, oz], normal: [nx, ny, nz] }: CutPlane, side: number): void {
-    const { back, ripple, deep } = feel.SHOVE, far = deep * state.size;
+  private shove(state: Flyer, { from, to, speed }: Line, { origin: [ox, oy, oz], normal: [nx, ny, nz] }: CutPlane, side: number): void {
+    const { back, along, ripple, deep } = feel.SHOVE, far = deep * state.size, long = Math.hypot(to.x - from.x, to.y - from.y) || 1, drag = (along * speed) / long, dx = drag * (to.x - from.x), dy = drag * (to.y - from.y);
     this.flight.push(state, (x, y, z, v, i) => {
-      const near = Math.exp(-Math.abs((x - ox) * nx + (y - oy) * ny + (z - oz) * nz) / far), out = side * (back - ripple * near);
-      v[i]! += nx * out;
-      v[i + 1]! += ny * out;
+      const near = Math.exp(-Math.abs((x - ox) * nx + (y - oy) * ny + (z - oz) * nz) / far), out = side * (back - ripple * near), drawn = 1 + 2 * near;
+      v[i]! += nx * out + dx * drawn;
+      v[i + 1]! += ny * out + dy * drawn;
       v[i + 2]! += nz * out;
     });
   }

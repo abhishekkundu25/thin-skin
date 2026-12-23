@@ -7,6 +7,8 @@ export interface Line {
   /** Where it goes into the jelly and where it comes out. */
   readonly from: Spot;
   readonly to: Spot;
+  /** The part of that on which the blade itself was. It can be less, where the line goes through an ear and on through the head. */
+  readonly made: { readonly from: Spot; readonly to: Spot };
   /** Of the blade on this way, in metres in a real second. */
   readonly speed: number;
   readonly stroke: number;
@@ -183,7 +185,8 @@ export class Blade {
     if (!line || line.part < part) return false;
     const speed = Math.hypot(last.x - first.x, last.y - first.y) / Math.max(1 / 240, last.time - first.time);
     if (speed < SLOWEST) return false;
-    cut({ from: line.from, to: line.to, speed, stroke: this.stroke });
+    const { from, to } = line, isAll = part > 0 || line.left > 0;
+    cut({ from, to, made: isAll ? { from: this.isWithin ? from : line.begin, to } : { from: line.begin, to: line.end }, speed, stroke: this.stroke });
     return true;
   }
 
@@ -239,6 +242,9 @@ interface Course {
   /** The part of the way between these that the blade has made, and how far it has yet to go. */
   readonly part: number;
   readonly left: number;
+  /** What is nearest on the line to the first and the last place of the blade. */
+  readonly begin: Spot;
+  readonly end: Spot;
   /** Whether it has passed the place where the honey is nearest to the line. */
   readonly isPast: boolean;
   /** How far the blade was from the honey when it passed that place, below 0 in it. */
@@ -268,8 +274,8 @@ function lineOf(marks: readonly Mark[], jelly: Seen): Course | null {
     return { nx, ny, gap, off: now.far + gap, isPast: at < 0.85 * long };
   }) as [Side, Side];
   const { nx, ny, off, gap, isPast } = a.gap > b.gap ? a : b, shift = off - nx * first.x - ny * first.y;
-  const line = through(jelly, { x: first.x + shift * nx, y: first.y + shift * ny }, { x: last.x + shift * nx, y: last.y + shift * ny });
-  return line && { from: line.from, to: line.to, part: long / Math.max(line.long, 1e-6), left: Math.max(0, line.far - long), isPast, gap };
+  const a0 = { x: first.x + shift * nx, y: first.y + shift * ny }, a1 = { x: last.x + shift * nx, y: last.y + shift * ny }, line = through(jelly, a0, a1), placeOf = ({ x, y }: Spot): Spot => ({ x: x + jelly.x, y: y + jelly.y });
+  return line && { from: line.from, to: line.to, begin: placeOf(a0), end: placeOf(a1), part: long / Math.max(line.long, 1e-6), left: Math.max(0, line.far - long), isPast, gap };
 }
 
 /** How far out the way of the blade is, `s` metres along the line, without the shaking of the hand: a parabola that fits it best there. */

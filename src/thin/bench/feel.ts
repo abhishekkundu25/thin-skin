@@ -29,11 +29,17 @@ export const WILD = 2.5;
 /** Gravity for all that falls, in halves of the picture's height for a second squared. */
 export const FALL = 5.5;
 /** How a slice flies off: away from the cut, along with the blade as a part of its speed, away from the eye, and how fast it tumbles. */
-export const SLICE = { away: 3.4, along: 0.09, back: 5, lift: 1.6, tumble: 3.4 } as const;
+export const SLICE = { away: 4.6, along: 0.12, back: 7, lift: 2.2, tumble: 5 } as const;
 /** What a cut does to the jelly: how it is pushed back, how the blade drags it, and the same once more for what is next to the cut, fading over this depth. */
-export const SHOVE = { back: 0.9, along: 0.012, ripple: 1.8, deep: 0.45 } as const;
+export const SHOVE = { back: 1.4, along: 0.02, ripple: 3.4, deep: 0.35 } as const;
 /** No more slices than this. The oldest shrink away in `fades` seconds. */
 export const SLICES = { most: 6, fades: 0.25 } as const;
+
+/**
+ * A skin of less than `from` millimetres lives: the honey pushes it out and it trembles, by so many metres in a second for a
+ * second, and most of all where nothing is left. That goes so far around the place for a jelly of size 1, and beats so often in a second.
+ */
+export const QUIVER = { from: 2, press: 22, shake: 26, reach: 0.42, beats: [6.1, 0.9, 0.37] } as const;
 
 /** Slower than this a finger only strokes the jelly, in metres in a real second on its way through it. */
 export const SLOWEST = 1.2;
@@ -43,6 +49,8 @@ export const BLADE_MEMORY = 0.05;
 export const SOON = 0.035, TOUCH = 0.07;
 /** A cut that begins or ends inside of the jelly counts when the blade has made this part of the way through it, and is this fast when it is lifted. */
 export const WITHIN = { part: 0.5, speed: 4 } as const;
+/** A line can go through an ear of the jelly and on into the honey in its head. It only bursts that if the blade itself has come so near. */
+export const NEAR = 0.15;
 /** So far beside the jelly a tap is still on it. */
 export const FINGER = 0.25;
 
