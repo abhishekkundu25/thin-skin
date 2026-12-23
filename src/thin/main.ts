@@ -137,6 +137,7 @@ function advance(real: number, gap = real): void {
 /** A picture that stands still is not drawn again by itself. */
 const redraw = () => page.isHalted && requestAnimationFrame(() => stand.draw(0));
 function arrange(): void {
+  rules.resize(bench.half);
   page.place();
   redraw();
 }

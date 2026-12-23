@@ -8,7 +8,7 @@ import { inMillimetres } from "./words";
 /** Seconds after a cut: the slice has just come off, and the light still runs along the face. */
 const WAIT = 0.1;
 /** Of the picture that is kept, in pixels, and how much of the bench it shows, in metres. */
-const SIDE = 640, METRES = 2.1;
+const SIDE = 640, METRES = 2.6;
 /** Of the picture that is sent. */
 const CARD = { width: 1080, height: 1350 } as const;
 
@@ -121,7 +121,12 @@ export class Photo {
     const blob = await new Promise<Blob | null>((done) => this.draw().toBlob(done, "image/png"));
     if (!blob) return;
     const file = new File([blob], `thin-skin-${inMillimetres(this.skin)}mm.png`, { type: "image/png" });
-    if (navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
+    try {
+      if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+    } catch (error) {
+      // Somebody has thought better of it. Anything else is a browser that cannot do what it says.
+      if ((error as Error).name === "AbortError") return;
+    }
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);

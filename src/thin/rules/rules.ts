@@ -9,6 +9,8 @@ type Of<K extends GameEvent["kind"]> = Extract<GameEvent, { kind: K }>;
 export interface Game extends Rules {
   /** `grip` is how much farther out lines are, see `gripOf`. */
   start(seed: number, half: Spot, grip?: number): void;
+  /** The picture has another shape: whatever hangs there next has to fit into it. */
+  resize(half: Spot): void;
   readonly records: Records;
   readonly tally: Tally;
   /** Whether this is the first run ever, and nothing was kept in it yet. A burst costs nothing then. */
@@ -154,6 +156,9 @@ export function createRules(keep?: Keep, tuning: Tuning = TUNING): Game {
       [seed, half, grip, bar, wants, anew, leaves, held] = [newSeed, size, newGrip, records.best, false, false, Infinity, Infinity];
       [commands, events] = [[{ kind: "time", pace: 1, over: 0 }], []];
       ready();
+    },
+    resize(size) {
+      half = size;
     },
     keep() {
       wants = true;

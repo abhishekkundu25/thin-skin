@@ -3,6 +3,7 @@ import type { Records } from "../rules/records";
 import { boxOf } from "../rules/levels";
 import { Digits } from "./digits";
 import { add } from "./dom";
+import { setLine } from "./letters";
 import { isCalm, play, spring } from "./motion";
 import { pixelsOf, shapeOf, zoomOf, type Area, type Oval, type Point } from "./places";
 import { Pot } from "./pot";
@@ -87,7 +88,7 @@ export class Hud {
         case "lost":
           // Above it, because everything falls and flies to the sides.
           if (this.burst) this.say({ text: inMillimetres(event.deep), skin: 0.6, tone: "red", below: "mm too deep" }, this.burst.at, { x: 0, y: -1 });
-          this.spill();
+          this.spill(event.pot);
           break;
         case "kept":
           this.keep(event);
@@ -149,14 +150,11 @@ export class Hud {
 
   /** What a cut has brought goes from its number to the pot. */
   private fly(gain: number, pot: number): void {
-    const { gain: board, tag: { at } } = this, c = board.getContext("2d")!, text = `+${gain}`, zoom = zoomOf(innerWidth, innerHeight);
+    const { gain: board, tag: { at } } = this, zoom = zoomOf(innerWidth, innerHeight), to = this.write(`+${gain}`, "honey"), all = READ + FLY;
     if (this.coming) this.pot.fill(this.coming.pot);
-    c.clearRect(0, 0, WIDE, HIGH);
-    drawTubes(c, text, 12, 34, 0.25, 0, "honey", 10);
-    const { left, top, width, height } = this.pot.button.getBoundingClientRect(), to = { x: left + width / 2, y: top + height / 2 }, all = READ + FLY;
     // Below the number, or beside it where the jelly or the end of the picture is below.
-    const isAside = at.y < pixelsOf({ x: 0, y: this.box.y }, this.half(), this.room).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 128 : -112;
-    const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x + 6 * zoom, y: at.y + 66 * zoom };
+    const isAside = at.y < pixelsOf({ x: 0, y: this.box.y }, this.half(), this.room).y || at.y + 90 * zoom > innerHeight, aside = at.x + 170 * zoom < innerWidth ? 118 : -118;
+    const from = isAside ? { x: at.x + aside * zoom, y: at.y + 6 * zoom } : { x: at.x, y: at.y + 66 * zoom };
     const place = ({ x, y }: Point, size: number) => `translate(${x}px, ${y}px) scale(${size * zoom})`, bend = { x: (from.x + to.x) / 2 + 0.2 * (from.x - to.x), y: Math.min(from.y, to.y) + 0.35 * Math.abs(to.y - from.y) };
     play(board, [
       { transform: place(from, 0.6), opacity: 0 }, { transform: place(from, 1), opacity: 1, offset: 90 / all }, { transform: place(from, 1), opacity: 1, offset: READ / all, easing: "ease-in" },
@@ -183,9 +181,25 @@ export class Hud {
     play(this.word, [{ opacity: 0, transform: isCalm() ? "none" : "scale(0.7)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }], { duration: 1900 });
   }
 
-  private spill(): void {
+  /** What was in the pot falls out of it. */
+  private spill(pot: number): void {
     this.coming = null;
     this.pot.empty();
+    if (!pot || isCalm()) return;
+    const zoom = zoomOf(innerWidth, innerHeight), { x, y } = this.write(number(pot).replace("\u2009", ""), "red"), away = innerHeight - y + HIGH * zoom;
+    play(this.gain, Array.from({ length: 13 }, (_, i): Keyframe => {
+      // It jumps up a little, and then goes down as everything does.
+      const t = i / 12;
+      return { transform: `translate(${x + 34 * t * zoom}px, ${y + away * (1.5 * t * t - 0.5 * t)}px) rotate(${26 * t * t}deg) scale(${1.35 * zoom})`, opacity: t < 0.7 ? 1 : (1 - t) / 0.3 };
+    }), { duration: 1000 });
+  }
+
+  /** Writes a number that flies. Returns where the middle of the pot is. */
+  private write(text: string, tone: "honey" | "red"): Point {
+    const c = this.gain.getContext("2d")!, { left, top, width, height } = this.pot.button.getBoundingClientRect(), wide = 0.25 * setLine(text).width;
+    c.clearRect(0, 0, WIDE, HIGH);
+    drawTubes(c, text, (WIDE - wide) / 2, 34, 0.25, 0, tone, 10);
+    return { x: left + width / 2, y: top + height / 2 };
   }
 
   /** Says for a moment what was reached, below the score. */
